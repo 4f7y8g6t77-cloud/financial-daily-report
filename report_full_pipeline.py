@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """
-report_full_pipeline.py - PDF Report Finanziario v3.0
-Input:  /home/claude/market_data.json
-Output: /home/claude/financial_daily_report_{DATE_STR}.pdf
-        /mnt/user-data/outputs/financial_daily_report_{DATE_STR}.pdf
+report_full_pipeline.py - PDF Report Finanziario v3.3
+Input:  {FDR_WORKDIR}/market_data.json        (default /home/claude)
+Output: {FDR_WORKDIR}/financial_daily_report_{DATE_STR}.pdf
+        {FDR_OUTDIR}/financial_daily_report_{DATE_STR}.pdf (default /mnt/user-data/outputs)
+
+v3.3: §00 sintesi esecutiva, box COMMENTO per §01-§08, barre AMBER, colonne
+delta colorate. Le sezioni vengono da market_data.json["report"] (Layer 2);
+senza quel blocco il PDF usa le tabelle base costruite dai campi grezzi.
 """
 import json, os, re
 from xml.sax.saxutils import escape
@@ -15,13 +19,17 @@ from reportlab.lib.units import cm
 from reportlab.platypus import (HRFlowable, KeepTogether, Paragraph,
                                  SimpleDocTemplate, Spacer, Table, TableStyle)
 
+WORKDIR = os.environ.get("FDR_WORKDIR", "/home/claude")
+OUTDIR  = os.environ.get("FDR_OUTDIR",  "/mnt/user-data/outputs")
+
 WHITE     = HexColor("#FFFFFF"); NAVY   = HexColor("#0B2545")
 GOLD      = HexColor("#C9A84C"); AMBER  = HexColor("#E07B00")
 AMBER_BG  = HexColor("#FFF8E1"); GREEN  = HexColor("#1A8A4A")
 RED       = HexColor("#C0392B"); LGREY  = HexColor("#F5F7FA")
 GREY      = HexColor("#2C3E50"); BLIGHT = HexColor("#E8F4FD")
+BLUE      = HexColor("#1565C0")
 
-with open("/home/claude/market_data.json", "r", encoding="utf-8") as f:
+with open(os.path.join(WORKDIR, "market_data.json"), "r", encoding="utf-8") as f:
     mkt = json.load(f)
 
 meta  = mkt.get("meta", {}); forex = mkt.get("forex", {})
@@ -152,138 +160,111 @@ def tbl(rows, widths, hdr=None, num_cols=()):
            ("WORDWRAP",(0,0),(-1,-1),"LTR")]
     return Table(tbl_rows, colWidths=widths, style=TableStyle(sty), repeatRows=1 if hdr else 0)
 
-def keep_sections(flows):
-    """Raggruppa ogni sezione (titolo + tabella + note) in un KeepTogether:
-    niente titoli orfani a fondo pagina."""
-    out, cur = [], []
-    for fl in flows:
-        if getattr(fl, "_sec_start", False) and cur:
-            out.append(KeepTogether(cur)); cur = []
-        cur.append(fl)
-    if cur: out.append(KeepTogether(cur))
+def keep_sections(flows, head=4):
+    """Tiene unito l'inizio di ogni sezione (filetto, titolo e primo blocco):
+    niente titoli orfani a fondo pagina, ma le sezioni lunghe possono
+    continuare sulla pagina dopo invece di lasciare mezza pagina vuota."""
+    out, i = [], 0
+    while i < len(flows):
+        if getattr(flows[i], "_sec_start", False):
+            out.append(KeepTogether(flows[i:i+head])); i += head
+        else:
+            out.append(flows[i]); i += 1
     return out
 
+# ---------------------------------------------------------------------------
+# v3.3 - blocchi di testo: sintesi, commento di sezione, barra AMBER
+# ---------------------------------------------------------------------------
+SC = ps("c", fontName="Helvetica-Oblique", fontSize=7.5, textColor=GREY, leading=10)
+SX = ps("x", fontName="Helvetica",         fontSize=9,   textColor=GREY, leading=13)
+
+def _box(text, bg, border, style, prefix=""):
+    p = Paragraph(f"<b>{prefix}</b>{escape(text)}" if prefix else escape(text), style)
+    t = Table([[p]], colWidths=[18*cm])
+    t.setStyle(TableStyle([("BACKGROUND",(0,0),(-1,-1),bg),
+                           ("BOX",(0,0),(-1,-1),0.8,border),
+                           ("TOPPADDING",(0,0),(-1,-1),5), ("BOTTOMPADDING",(0,0),(-1,-1),5),
+                           ("LEFTPADDING",(0,0),(-1,-1),7), ("RIGHTPADDING",(0,0),(-1,-1),7)]))
+    return t
+
+def comment_box(text): return _box(text, BLIGHT, BLUE, SC, "[COMMENTO] ")
+def amber_bar(text):   return _box(text, AMBER_BG, AMBER, SC, "[AMBER] ")
+def audit_box(text, ver="v1"): return _box(text, AMBER_BG, AMBER, SC, f"[AUDIT {ver}] ")
+
+def cell(c):
+    """Cella del JSON: stringa (gia' pronta) o {"v": valore, "k": kind, "u": unita'}."""
+    if isinstance(c, dict):
+        k = c.get("k")
+        txt = fmt(c.get("v"), "bp" if k == "dbp" else k, c.get("u", "")) if k else str(c.get("v", "N/D"))
+        n = num_val(c.get("v"), k or "pct") if c.get("v") not in (None, "N/D") else None
+        if k == "dbp" and n == 0: return "0 bp"
+        if k in ("delta", "dbp") and n is not None and n != 0:
+            if k == "dbp": txt = ("+" if n > 0 else "") + _it(n, 0) + " bp"
+            return Paragraph(escape(txt), SG if n > 0 else SR)
+        return txt
+    return "N/D" if c is None else str(c)
+
+def section(sd):
+    out = sec(sd["title"], sd["num"])
+    for a in sd.get("amber", []): out += [amber_bar(a), Spacer(1, 4)]
+    if sd.get("text"): out += [Paragraph(escape(sd["text"]), SB), Spacer(1, 4)]
+    for b in sd.get("bullets", []): out.append(Paragraph("- " + escape(b), SS))
+    if sd.get("rows"):
+        nc = tuple(sd.get("num_cols", ()))
+        rows = [[cell(c) for c in r] for r in sd["rows"]]
+        out.append(tbl(rows, [w*cm for w in sd["widths"]], hdr=sd.get("hdr"), num_cols=nc))
+    for n in sd.get("notes", []): out.append(Paragraph(escape(n), SS))
+    if sd.get("comment"): out += [Spacer(1, 4), comment_box(sd["comment"])]
+    out.append(Spacer(1, 8))
+    return out
+
+def legacy_sections():
+    """Tabelle base dai campi grezzi (se manca il blocco report del Layer 2)."""
+    D = lambda d, k, kind, u="": {"v": d.get(k), "k": kind, "u": u}
+    return [
+     {"num":"01","title":"PIAZZA AFFARI","hdr":["Indice","Chiusura","Delta%"],"widths":[6,4,4],"num_cols":[1,2],
+      "rows":[[n, D(idx,k,"idx"), D(idx,k+"_DELTA","delta","%")] for n,k in
+              [("FTSE MIB","FTSE_MIB"),("DAX","DAX"),("CAC 40","CAC40"),("EuroStoxx50","EUROSTOXX50"),
+               ("S&P 500","SP500"),("Nasdaq","NASDAQ"),("Dow Jones","DJI")]]},
+     {"num":"02","title":"OBBLIGAZIONARIO & SPREAD","hdr":["Strumento","Livello"],"widths":[6,4],"num_cols":[1],
+      "rows":[[n, D(bonds,k,"yield","%")] for n,k in [("BTP 10Y","BTP_10Y"),("Bund 10Y","BUND_10Y"),
+              ("UST 2Y","UST_2Y"),("UST 10Y","UST_10Y"),("UST 30Y","UST_30Y")]]},
+     {"num":"03","title":"FOREX","hdr":["Cross","Tasso BCE"],"widths":[6,4],"num_cols":[1],
+      "rows":[[n, D(forex,k,"fx")] for n,k in [("EUR/USD","EUR_USD"),("EUR/JPY","EUR_JPY"),
+              ("EUR/GBP","EUR_GBP"),("EUR/CHF","EUR_CHF"),("USD/JPY","USD_JPY")]],
+      "notes":[f"Riferimento BCE: {forex.get('ECB_DATE','N/D')}"]},
+     {"num":"08","title":"GEOPOLITICA","bullets": headlines[:5] or ["N/D - fetch ANSA fallito"]},
+    ]
+
+rep = mkt.get("report") or {}
 story = []
+if rep.get("sintesi"):
+    hr = HRFlowable(width="100%", thickness=1.5, color=GOLD, spaceAfter=4); hr._sec_start = True
+    story += [hr, Paragraph("<b>00 - SINTESI ESECUTIVA</b>", ST), Spacer(1, 4),
+              Paragraph(escape(rep["sintesi"]), SX), Spacer(1, 10)]
+for sd in (rep.get("sections") or legacy_sections()):
+    story += section(sd)
+if rep.get("audit"):
+    story += sec("AUDIT", "AU")
+    for a in rep["audit"]: story.append(audit_box(a, rep.get("version", "v1")))
 
-story += sec("PIAZZA AFFARI", "01")
-story.append(tbl([
-    ["FTSE MIB",v(idx,"FTSE_MIB","idx"),v(idx,"FTSE_MIB_DELTA","delta"),"MilanoFinanza","T2"],
-    ["DAX",v(idx,"DAX","idx"),v(idx,"DAX_DELTA","delta"),"MilanoFinanza","T2"],
-    ["CAC 40",v(idx,"CAC40","idx"),v(idx,"CAC40_DELTA","delta"),"MilanoFinanza","T2"],
-    ["EuroStoxx50",v(idx,"EUROSTOXX50","idx"),v(idx,"EUROSTOXX50_DELTA","delta"),"MilanoFinanza","T2"],
-    ["S&P 500",v(idx,"SP500","idx"),v(idx,"SP500_DELTA","delta"),"CNBC","T2"],
-    ["Nasdaq",v(idx,"NASDAQ","idx"),v(idx,"NASDAQ_DELTA","delta"),"CNBC","T2"],
-    ["Dow Jones",v(idx,"DJI","idx"),v(idx,"DJI_DELTA","delta"),"CNBC","T2"],
-], [5*cm,3*cm,3*cm,4.5*cm,1.5*cm], hdr=["Indice","Chiusura","Delta%","Fonte","Tier"], num_cols=(1,2)))
-story.append(Spacer(1,8))
-
-story += sec("OBBLIGAZIONARIO & SPREAD", "02")
-story.append(tbl([
-    ["BTP 10Y",v(bonds,"BTP_10Y","yield","%"),"N/D","MilanoFinanza","T2"],
-    ["Bund 10Y",v(bonds,"BUND_10Y","yield","%"),"N/D","web_search","T2"],
-    ["Spread BTP-Bund",v(bonds,"SPREAD_BTP_BUND","bp"," bp"),"N/D","calcolato","—"],
-    ["OAT 10Y",v(bonds,"OAT_10Y","yield","%"),"N/D","WGB","T2"],
-    ["UST 2Y",v(bonds,"UST_2Y","yield","%"),"N/D","web_search","T2"],
-    ["UST 10Y",v(bonds,"UST_10Y","yield","%"),"N/D","web_search","T2"],
-    ["UST 30Y",v(bonds,"UST_30Y","yield","%"),"N/D","web_search","T2"],
-    ["CDS Italia 5Y",v(bonds,"CDS_ITALIA_5Y","bp"," bp"),"N/D","WGB","T2"],
-], [4.5*cm,3*cm,2.5*cm,4*cm,2.5*cm], hdr=["Strumento","Rendimento","Delta","Fonte","Tier"], num_cols=(1,2)))
-story.append(Spacer(1,8))
-
-story += sec("FOREX", "03")
-story.append(tbl([
-    ["EUR/USD",v(forex,"EUR_USD","fx"),"N/D","ECB eurofxref XML","T1"],
-    ["EUR/JPY",v(forex,"EUR_JPY","fx"),"N/D","ECB eurofxref XML","T1"],
-    ["EUR/GBP",v(forex,"EUR_GBP","fx"),"N/D","ECB eurofxref XML","T1"],
-    ["EUR/CHF",v(forex,"EUR_CHF","fx"),"N/D","ECB eurofxref XML","T1"],
-    ["USD/JPY",v(forex,"USD_JPY","fx"),"N/D","ECB (calc)","T1"],
-], [3.5*cm,3*cm,2.5*cm,5.5*cm,2*cm], hdr=["Cross","Tasso","Delta%","Fonte","Tier"], num_cols=(1,2)))
-story.append(Paragraph(f"Riferimento ECB: {v(forex,'ECB_DATE')}", SS))
-story.append(Spacer(1,8))
-
-story += sec("ENERGIA - DRIVER DOMINANTE", "04")
-brent_d = v(comm,"BRENT_DELTA","delta")
-story.append(tbl([
-    ["Brent",v(comm,"BRENT","px"),brent_d,"CNBC","T2"],
-    ["WTI",v(comm,"WTI","px"),v(comm,"WTI_DELTA","delta"),"CNBC","T2"],
-    ["Natural Gas",v(comm,"NAT_GAS","px"),v(comm,"NAT_GAS_DELTA","delta"),"CNBC","T2"],
-    ["Gold",v(comm,"GOLD","px"),v(comm,"GOLD_DELTA","delta"),"CNBC","T2"],
-    ["Silver",v(comm,"SILVER","px"),v(comm,"SILVER_DELTA","delta"),"CNBC","T2"],
-], [4*cm,3*cm,3*cm,4*cm,2*cm], hdr=["Commodity","Prezzo","Delta%","Fonte","Tier"], num_cols=(1,2)))
-story.append(Spacer(1,8))
-
-story += sec("MACRO & INFLAZIONE", "05")
-story.append(tbl([
-    ["CPI USA (YoY)",v(macro,"CPI_USA","pct"),"BLS","T1"],
-    ["Core CPI USA",v(macro,"CPI_CORE","pct"),"BLS","T1"],
-    ["PPI USA (YoY)",v(macro,"PPI_USA","pct"),"BLS","T1"],
-    ["HICP Eurozona",v(macro,"HICP_EZ","pct"),"Eurostat","T1"],
-    ["CPI Italia",v(macro,"CPI_ITA","pct"),"ISTAT","T1"],
-    ["PIL USA Q1 2026",v(macro,"PIL_USA_Q1","pct"),"BEA","T1"],
-    ["PIL EZ Q1 2026",v(macro,"PIL_EZ_Q1","pct"),"Eurostat","T1"],
-], [5*cm,4*cm,5*cm,2.5*cm], hdr=["Indicatore","Valore","Fonte","Tier"], num_cols=(1,)))
-story.append(Spacer(1,8))
-
-story += sec("BANCHE CENTRALI", "06")
-story.append(tbl([
-    ["Fed (Warsh)",v(macro,"FED_RATE","pct"),"Hold","Jun 16-17* Jul 28-29 Sep 15-16*","Fed.gov","T1"],
-    ["BCE",v(macro,"BCE_RATE","pct"),"N/D","5 giu, 23 lug, 11 set","ECB","T1"],
-], [3*cm,2.5*cm,2*cm,5*cm,2.5*cm,1.5*cm], hdr=["Banca","Tasso","Bias","Prossime riunioni","Fonte","Tier"], num_cols=(1,)))
-story.append(Paragraph("* = SEP meeting con Dot Plot", SS))
-story.append(Spacer(1,8))
-
-story += sec("CREDITO & VOLATILITA'", "07")
-story.append(tbl([
-    ["VIX",v(vol,"VIX","pct"),"N/D","CBOE","T1"],
-    ["iTraxx Europe","N/D","N/D","IHS Markit","T1 - abbonamento"],
-    ["CDS Italia 5Y",v(bonds,"CDS_ITALIA_5Y","bp"," bp"),"N/D","WGB","T2"],
-], [4*cm,3*cm,3*cm,3.5*cm,4*cm], hdr=["Indicatore","Livello","Delta","Fonte","Nota"], num_cols=(1,2)))
-story.append(Paragraph("iTraxx: N/D - abbonamento IHS Markit richiesto.", SS))
-story.append(Spacer(1,8))
-
-story += sec("GEOPOLITICA", "08")
-story.append(Paragraph("Driver: crisi Hormuz (Iran). ANSA headlines:", SB))
-story.append(Spacer(1,4))
-for hl in (headlines[:5] if headlines else ["N/D - fetch ANSA fallito"]):
-    story.append(Paragraph(f"- {hl}", SS))
-story.append(Spacer(1,8))
-
-story += sec("STRESS-TEST - SCENARI A/B/C", "09")
-bf = num_val(comm.get("BRENT"), "px")
-ta = f"<${_it(bf*0.87, 1)}" if bf else "N/D"; tc = ">$140"
-story.append(tbl([
-    ["A - De-escalation Hormuz","40%",ta,"Brent -13% max in 30gg"],
-    ["B - Stallo / status quo","50%","Laterale","Brent range +-5%"],
-    ["C - Escalation (new shock)","10%",tc,"Trigger: attacco Saudi/UAE"],
-    ["Black Swan","N/A","N/D","Escluso dalla somma per costruzione"],
-], [5*cm,2*cm,3*cm,6.5*cm], hdr=["Scenario","Prob.","Target Brent","Condizione"], num_cols=(1,)))
-story.append(Paragraph("Stima qualitativa esperta. Non modello quantitativo formale. Somma=100% per costruzione.", SS))
-story.append(Spacer(1,8))
-
-story += sec("AGENDA MACRO", "10")
-story.append(tbl([
-    ["Jun 16-17*","FOMC","USA","Fed SEP + dot plot"],
-    ["Jun 5","BCE riunione","EU","Possibile +25bp"],
-    ["Jul 28-29","FOMC","USA","Fed standard meeting"],
-    ["Sep 15-16*","FOMC","USA","Fed SEP meeting"],
-    ["Oct 27-28","FOMC","USA","Fed standard meeting"],
-    ["Dec 8-9*","FOMC","USA","Fed SEP + dot plot"],
-], [3*cm,4*cm,2*cm,7.5*cm], hdr=["Data","Evento","Area","Nota"]))
-
-errors = list(errors) + QUALITY
+errors = list(errors) + list(rep.get("quality", [])) + QUALITY
 if errors:
     story.append(Spacer(1,12))
     story.append(HRFlowable(width="100%",thickness=0.5,color=AMBER))
     story.append(Paragraph("<b>NOTE QUALITA' DATI</b>", ps("nb",fontName="Helvetica-Bold",fontSize=8.5,textColor=NAVY,leading=12)))
     for err in errors:
-        story.append(Paragraph(f"WARNING: {err}", SS))
+        story.append(Paragraph(f"WARNING: {escape(str(err))}", SS))
 
 import shutil
-_pdf = f"/home/claude/financial_daily_report_{DATE_STR}.pdf"
-_out = f"/mnt/user-data/outputs/financial_daily_report_{DATE_STR}.pdf"
-doc = SimpleDocTemplate(_pdf, pagesize=A4,
+os.makedirs(WORKDIR, exist_ok=True)
+_pdf = os.path.join(WORKDIR, f"financial_daily_report_{DATE_STR}.pdf")
+doc = SimpleDocTemplate(_pdf, pagesize=A4, title=f"Financial Daily Report {DATE_STR}",
     leftMargin=1.5*cm, rightMargin=1.5*cm, topMargin=2.0*cm, bottomMargin=1.8*cm)
 doc.build(keep_sections(story), onFirstPage=hdr_footer, onLaterPages=hdr_footer)
 print(f"OK PDF: {_pdf}")
-shutil.copy2(_pdf, _out)
-print(f"OK PDF: {_out}")
+if OUTDIR and os.path.abspath(OUTDIR) != os.path.abspath(WORKDIR):
+    os.makedirs(OUTDIR, exist_ok=True)
+    _out = os.path.join(OUTDIR, os.path.basename(_pdf))
+    shutil.copy2(_pdf, _out)
+    print(f"OK PDF: {_out}")
