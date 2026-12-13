@@ -1,0 +1,1049 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Photo Sorter</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Instrument+Serif:ital@1&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#e8e5df; --card:#fbfaf7; --line:#e7e3dc; --line2:#efece6; --ink:#1c1b19; --mute:#8d887f; --soft:#f2f0eb;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%}
+body{background:var(--bg);font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);overflow:hidden;-webkit-font-smoothing:antialiased;user-select:none}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+
+.app{position:fixed;inset:18px;background:var(--card);border:1px solid var(--line);border-radius:28px;
+  box-shadow:0 30px 70px -30px rgba(70,55,30,.22),0 2px 8px rgba(70,55,30,.05);
+  display:flex;flex-direction:column;padding:30px 38px 22px;overflow:hidden;z-index:1}
+.crumb{font-size:13px;color:var(--mute);font-weight:500}
+.crumb b{color:var(--ink);font-weight:500}
+.crumb i{font-style:normal;margin:0 6px;color:#c4bfb6}
+h1.title{font-size:clamp(28px,3.4vw,50px);font-weight:600;letter-spacing:-.035em;line-height:1.08;margin-top:8px;outline:none;cursor:text;border-radius:10px;padding:2px 6px;margin-left:-6px;align-self:flex-start;max-width:100%;user-select:text;transition:box-shadow .15s}
+h1.title:hover{box-shadow:0 0 0 1px var(--line)}
+h1.title[contenteditable=true]{box-shadow:0 0 0 2px #d8d2c7}
+h1.title .serif{font-family:"Instrument Serif",Georgia,serif;font-style:italic;font-weight:400;letter-spacing:-.01em;padding-right:.05em}
+
+.stats{display:flex;gap:46px;margin-top:18px;padding-bottom:18px;border-bottom:1px solid var(--line)}
+.stat .n{font-size:27px;font-weight:700;letter-spacing:-.03em;font-variant-numeric:tabular-nums;line-height:1.1}
+.stat .l{font-size:10.5px;text-transform:uppercase;letter-spacing:.09em;color:var(--mute);font-weight:600;margin-top:3px}
+
+.cols{flex:1;display:grid;grid-template-columns:1fr 1.12fr .62fr;gap:26px;margin-top:18px;min-height:0}
+.col{display:flex;flex-direction:column;min-height:0}
+.colhead{font-size:11.5px;font-weight:600;color:var(--mute);text-transform:uppercase;letter-spacing:.09em;margin-bottom:9px;flex:none}
+.colhead.gap{margin-top:14px}
+.col.right{padding-bottom:58px}
+.grid6{flex:1;display:grid;grid-template-columns:1fr 1fr;grid-template-rows:repeat(3,minmax(0,1fr));gap:12px;min-height:0}
+.stack{display:grid;gap:12px;min-height:0}
+#videoStack{flex:3;grid-template-rows:repeat(3,minmax(0,1fr))}
+#cleanStack{flex:2;grid-template-rows:repeat(2,minmax(0,1fr))}
+.cat{background:#fff;border:1px solid var(--line);border-radius:16px;padding:10px 12px 12px;display:flex;flex-direction:column;min-height:0;min-width:0}
+.cat .hd{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:550;white-space:nowrap;flex:none}
+.dot{width:8px;height:8px;border-radius:50%;flex:none}
+.cat .nm{flex:1;overflow:hidden;text-overflow:ellipsis}
+.pill{font-size:11.5px;font-weight:600;background:var(--soft);border-radius:999px;padding:2px 9px;font-variant-numeric:tabular-nums;color:#5c574e;min-width:30px;text-align:center;display:inline-block}
+.thumbs{flex:1;margin-top:9px;min-height:0}
+
+.middle{min-width:0}
+.pilebox{flex:1;position:relative;min-height:0}
+.status{text-align:center;font-size:13px;color:var(--mute);height:24px;line-height:24px;font-variant-numeric:tabular-nums;flex:none;font-weight:500}
+.drop{position:absolute;left:50%;top:50%;width:min(78%,78vh);aspect-ratio:1;transform:translate(-50%,-50%);border:1.5px dashed #d6d0c5;border-radius:50%;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;color:var(--mute);font-size:14px;gap:6px;transition:opacity .3s,border-color .2s,background .2s}
+.drop strong{color:var(--ink);font-weight:600;font-size:16px}
+.drop.hidden{opacity:0;pointer-events:none}
+body.dragging .drop{border-color:#8d887f;background:rgba(0,0,0,.02);opacity:1}
+
+#layer{position:fixed;inset:0;pointer-events:none;z-index:5;overflow:hidden;contain:strict}
+.tile{position:absolute;left:0;top:0;width:64px;height:64px;border:3px solid #fff;border-radius:5px;background:#e9e5de center/cover no-repeat;
+  box-shadow:0 2px 6px rgba(50,35,10,.2);will-change:transform;transform-origin:50% 50%;backface-visibility:hidden}
+.tile.vid::after{content:"";position:absolute;right:5px;bottom:5px;border-left:11px solid rgba(255,255,255,.95);border-top:7px solid transparent;border-bottom:7px solid transparent;filter:drop-shadow(0 0 2px rgba(0,0,0,.45))}
+
+/* overlay panel */
+#panel{position:fixed;z-index:30;display:flex;align-items:center;justify-content:center;pointer-events:none}
+#panel .box{pointer-events:auto;width:min(420px,100%);background:#fff;border:1px solid var(--line);border-radius:20px;padding:24px 24px 20px;
+  box-shadow:0 24px 60px -20px rgba(60,45,20,.28),0 2px 6px rgba(60,45,20,.06);opacity:0;transform:translateY(10px) scale(.98);transition:opacity .35s,transform .35s;max-height:100%;overflow:auto;user-select:text}
+#panel.show .box{opacity:1;transform:none}
+#panel h3{font-size:20px;font-weight:650;letter-spacing:-.02em;margin-bottom:8px}
+#panel h3 .serif{font-family:"Instrument Serif",Georgia,serif;font-style:italic;font-weight:400;font-size:23px}
+#panel p{font-size:13.5px;line-height:1.5;color:#5e594f}
+#panel p + p{margin-top:8px}
+.seg{display:flex;background:var(--soft);border-radius:11px;padding:3px;margin:16px 0 14px}
+.seg button{flex:1;padding:8px 6px;border-radius:9px;font-size:13px;font-weight:550;color:#6a655c;transition:background .15s,color .15s}
+.seg button.on{background:#fff;color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.row{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
+.btn{padding:9px 15px;border-radius:11px;font-size:13.5px;font-weight:600}
+.btn.primary{background:var(--ink);color:#fff}
+.btn.primary:hover{background:#000}
+.btn.ghost{color:#5e594f}
+.btn.ghost:hover{background:var(--soft)}
+.btn:disabled{opacity:.45;cursor:default}
+.bar{height:6px;background:var(--soft);border-radius:6px;overflow:hidden;margin:16px 0 8px}
+.bar i{display:block;height:100%;background:var(--ink);border-radius:6px;transform-origin:0 50%;transform:scaleX(0);transition:transform .2s linear}
+.small{font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums}
+.fails{margin-top:10px;max-height:140px;overflow:auto;font-size:12px;color:#9a3b30;background:#fbf2f0;border-radius:10px;padding:8px 10px;line-height:1.5}
+.ok{color:#2f8a55}
+
+/* toolbar */
+#toolbar{position:fixed;right:34px;bottom:34px;z-index:40;display:flex;gap:2px;background:#1e1d1b;border-radius:14px;padding:5px;
+  box-shadow:0 12px 30px -8px rgba(0,0,0,.35);transition:opacity .45s,transform .45s}
+#toolbar button{color:#e9e6e0;font-size:12.5px;font-weight:550;padding:8px 11px;border-radius:10px;display:flex;align-items:center;gap:6px;white-space:nowrap}
+#toolbar button:hover:not(:disabled){background:#34322f}
+#toolbar button:disabled{opacity:.35;cursor:default}
+#toolbar button svg{width:14px;height:14px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+#toolbar .sep{width:1px;background:#3a3835;margin:6px 3px}
+#toolbar.faded,#toolbar.hidden{opacity:0;transform:translateY(10px);pointer-events:none}
+#fileInput{display:none}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <div class="crumb">Personal<i>/</i><b>Sorter</b></div>
+  <h1 class="title" id="title" spellcheck="false" title="Click to edit">Sorting my <span class="serif" id="folderName">photos</span> folder</h1>
+  <div class="stats">
+    <div class="stat"><div class="n" id="sTotal">0</div><div class="l">Total files</div></div>
+    <div class="stat"><div class="n" id="sPhotos">0</div><div class="l">Photos</div></div>
+    <div class="stat"><div class="n" id="sVideos">0</div><div class="l">Videos</div></div>
+    <div class="stat"><div class="n" id="sDups">0</div><div class="l">Duplicates</div></div>
+    <div class="stat"><div class="n" id="sSpace">0 MB</div><div class="l">Space to free</div></div>
+  </div>
+  <div class="cols">
+    <div class="col"><div class="colhead">Photos</div><div class="grid6" id="photoGrid"></div></div>
+    <div class="col middle">
+      <div class="pilebox" id="pilebox">
+        <div class="drop" id="drop"><strong>Drop a folder here</strong><span>or use Choose folder · Demo to try it</span></div>
+      </div>
+      <div class="status" id="status">Choose a folder or press Demo</div>
+    </div>
+    <div class="col right">
+      <div class="colhead">Videos</div><div class="stack" id="videoStack"></div>
+      <div class="colhead gap">Cleanup</div><div class="stack" id="cleanStack"></div>
+    </div>
+  </div>
+</div>
+<div id="layer"></div>
+<div id="panel"><div class="box" id="panelBox"></div></div>
+<div id="toolbar">
+  <button id="bChoose" title="Choose a folder"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Choose folder</button>
+  <button id="bDemo" title="Try with ~600 fake photos"><svg viewBox="0 0 24 24"><path d="M12 3l2.2 5.6L20 9.3l-4.5 3.8 1.4 5.9L12 15.9 7.1 19l1.4-5.9L4 9.3l5.8-.7z"/></svg>Demo</button>
+  <div class="sep"></div>
+  <button id="bReplay" title="Replay (R)"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7M4 4v4h4"/></svg>Replay</button>
+  <button id="bSort" title="Sort (Space)"><svg viewBox="0 0 24 24"><path d="M7 5l11 7-11 7z"/></svg>Sort</button>
+  <button id="bOrganise" title="Organise files on disk"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h6"/></svg>Organise</button>
+</div>
+<input type="file" id="fileInput" webkitdirectory multiple>
+
+<script>
+'use strict';
+/* ============================================================
+   Photo Sorter — single file, runs fully in the browser.
+   ============================================================ */
+const $ = s => document.querySelector(s);
+const BASE = 64;                       // tile element size in px (scaled with transforms)
+const GA = Math.PI * (3 - Math.sqrt(5)); // golden angle for the sunflower spiral
+const MAX_ANIM = 1500;
+const HAS_FS = typeof window.showDirectoryPicker === 'function';
+const MB = 1024 * 1024;
+
+const CATS = [
+  {id:'screens',  name:'Screenshots',    group:'photos',  path:['Photos','Screenshots'],    color:'#8790ef'},
+  {id:'night',    name:'Night & moody',  group:'photos',  path:['Photos','Night & moody'],  color:'#3c4072'},
+  {id:'golden',   name:'Golden hour',    group:'photos',  path:['Photos','Golden hour'],    color:'#f0a03c'},
+  {id:'sky',      name:'Sky & sea',      group:'photos',  path:['Photos','Sky & sea'],      color:'#4aa2e2'},
+  {id:'portrait', name:'Portrait shots', group:'photos',  path:['Photos','Portrait shots'], color:'#e06b8b'},
+  {id:'everyday', name:'Everyday shots', group:'photos',  path:['Photos','Everyday shots'], color:'#79b974'},
+  {id:'quick',    name:'Quick clips',    group:'videos',  path:['Videos','Quick clips'],    color:'#ee7a57'},
+  {id:'broll',    name:'B-roll',         group:'videos',  path:['Videos','B-roll'],         color:'#9a7ade'},
+  {id:'long',     name:'Long takes',     group:'videos',  path:['Videos','Long takes'],     color:'#2ea597'},
+  {id:'dups',     name:'Duplicates',     group:'cleanup', path:['Duplicates'],              color:'#df5d57'},
+  {id:'docs',     name:'Docs & other',   group:'cleanup', path:['Docs & other'],            color:'#a59f94'},
+];
+const CAT = Object.fromEntries(CATS.map(c => [c.id, c]));
+
+const IMG_EXT = new Set('jpg jpeg jpe jfif png gif webp heic heif avif bmp tif tiff dng cr2 cr3 nef arw raf orf rw2'.split(' '));
+const VID_EXT = new Set('mp4 mov m4v webm avi mkv 3gp mts m2ts wmv mpg mpeg'.split(' '));
+
+const fmt = n => Math.round(n).toLocaleString('en-US');
+function fmtBytes(b){
+  if (!b || b < 1) return '0 MB';
+  const u = ['B','KB','MB','GB','TB']; const i = Math.min(4, Math.floor(Math.log(b) / Math.log(1024)));
+  const v = b / 1024 ** i; return (v >= 100 || i < 2 ? v.toFixed(0) : v.toFixed(1)) + ' ' + u[i];
+}
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
+const easeOutBack = t => { const c1 = 1.9, c3 = c1 + 1; return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2); };
+const easeInOutCubic = t => t < .5 ? 4*t*t*t : 1 - Math.pow(-2*t + 2, 3) / 2;
+const easeOutCubic = t => 1 - Math.pow(1 - t, 3);
+const extOf = n => { const i = n.lastIndexOf('.'); return i > 0 ? n.slice(i + 1).toLowerCase() : ''; };
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function shuffle(a){ for (let i = a.length - 1; i > 0; i--) { const j = Math.random() * (i + 1) | 0; [a[i], a[j]] = [a[j], a[i]]; } return a; }
+function skipName(n){ return n.startsWith('.') || /^(thumbs\.db|desktop\.ini|icon\r?)$/i.test(n); }
+function kindOf(name, type){
+  const e = extOf(name);
+  if (IMG_EXT.has(e) || (type || '').startsWith('image/')) return 'image';
+  if (VID_EXT.has(e) || (type || '').startsWith('video/')) return 'video';
+  return 'other';
+}
+async function pool(items, n, fn){
+  let i = 0;
+  const workers = Array.from({length: Math.min(n, items.length)}, async () => {
+    while (i < items.length) { const k = i++; await fn(items[k], k); }
+  });
+  await Promise.all(workers);
+}
+
+/* ---------------- state ---------------- */
+const S = {
+  phase: 'empty',      // empty | scanning | ready | sorting | sorted
+  items: [], tiles: [],
+  dir: null, folderName: '', demo: false, readOnly: false,
+  angle: 0, revealQ: [], revealBudget: 0, revealRate: 200, revealed: 0, nextJ: 0,
+  scanDone: false, scanToken: 0, analysed: 0,
+  layoutDirty: true, sortStart: 0, landedCount: 0,
+  disp: {}, catTotals: {}, catAnim: {}, dupBytes: 0,
+  organising: false, undoLog: null, lastResult: null, mode: 'move',
+  toolbarHidden: false, forceCopy: false, blobUrls: [],
+};
+const L = { pile: {cx:0, cy:0, R:100, c:5, ts:30}, cards: {} };
+const layer = $('#layer');
+
+/* ---------------- cards ---------------- */
+function buildCards(){
+  for (const c of CATS) {
+    const el = document.createElement('div'); el.className = 'cat';
+    el.innerHTML = `<div class="hd"><span class="dot" style="background:${c.color}"></span><span class="nm">${esc(c.name)}</span><span class="pill">0</span></div><div class="thumbs"></div>`;
+    $({photos:'#photoGrid', videos:'#videoStack', cleanup:'#cleanStack'}[c.group]).appendChild(el);
+    c.el = el; c.pill = el.querySelector('.pill'); c.thumbs = el.querySelector('.thumbs'); c.lastBump = 0;
+  }
+}
+
+/* ---------------- layout (measured only on change, never animated) ---------------- */
+function fitGrid(w, h, n){
+  if (!n || w <= 0 || h <= 0) return {s:0, cols:1, g:0};
+  let best = {s:0, cols:1, g:3};
+  for (const g of [3, 1.5, 0.5]) {
+    best = {s:0, cols:1, g};
+    for (let cols = 1; cols <= n; cols++) {
+      const rows = Math.ceil(n / cols);
+      const s = Math.min((w - g * (cols - 1)) / cols, (h - g * (rows - 1)) / rows);
+      if (s > best.s) best = {s, cols, g};
+      if ((w - g * (cols - 1)) / cols < best.s) break;
+    }
+    if (best.s >= 9) break;
+  }
+  best.s = Math.min(best.s, 44);
+  return best;
+}
+function relayout(){
+  S.layoutDirty = false;
+  const r = $('#pilebox').getBoundingClientRect();
+  const n = Math.max(1, S.tiles.length);
+  const R = Math.max(40, Math.min(r.width, r.height) / 2 - 8);
+  const ts = clamp(R / Math.sqrt(n + 1) * 2.15, 14, 78);
+  const c = Math.min((R - ts * 0.6) / Math.sqrt(n + 1), ts / 1.85);
+  L.pile = {cx: r.left + r.width / 2, cy: r.top + r.height / 2, R, c, ts};
+  const counts = {}; for (const t of S.tiles) counts[t.cat] = (counts[t.cat] || 0) + 1;
+  for (const cat of CATS) {
+    const b = cat.thumbs.getBoundingClientRect();
+    const g = fitGrid(b.width, b.height, counts[cat.id] || 0);
+    L.cards[cat.id] = {x: b.left, y: b.top, w: b.width, h: b.height, ...g};
+  }
+  for (const t of S.tiles) if (t.state === 'landed') placeLanded(t);
+  positionPanel();
+}
+function slotPos(catId, i){
+  const k = L.cards[catId]; if (!k || !k.s) return {x: L.pile.cx, y: L.pile.cy, s: 10};
+  const col = i % k.cols, row = Math.floor(i / k.cols);
+  return {x: k.x + col * (k.s + k.g) + k.s / 2, y: k.y + row * (k.s + k.g) + k.s / 2, s: k.s};
+}
+function setT(el, x, y, rot, s){
+  el.style.transform = 'translate3d(' + (x - BASE/2).toFixed(2) + 'px,' + (y - BASE/2).toFixed(2) + 'px,0) rotate(' + rot.toFixed(4) + 'rad) scale(' + s.toFixed(4) + ')';
+}
+function placeLanded(t){ const p = slotPos(t.cat, t.slot); setT(t.el, p.x, p.y, 0, p.s / BASE); }
+addEventListener('resize', () => { S.layoutDirty = true; });
+
+/* ---------------- tiles ---------------- */
+function makeTile(item){
+  const el = document.createElement('div');
+  el.className = 'tile' + (item.kind === 'video' ? ' vid' : '');
+  el.style.backgroundImage = `url("${item.thumb}")`;
+  el.style.transform = 'scale(0)';
+  layer.appendChild(el);
+  const t = {el, item, cat: item.cat, j: 0, tilt: (Math.random() - .5) * 0.55, popAt: Infinity, state: 'hidden', slot: 0};
+  item.tile = t; S.tiles.push(t);
+  return t;
+}
+function revealTile(t, now){
+  t.j = S.nextJ++; t.popAt = now; t.state = 'pile'; t.el.style.zIndex = String(1 + t.j);
+  S.revealed++;
+  const tot = S.items.length, anim = S.tiles.length || 1;
+  S.disp.total = S.scanDone && S.revealQ.length === 0 ? tot : Math.min(tot, Math.round(S.revealed * (S.animTotal ? tot / S.animTotal : 1)));
+  S.statsDirty = true;
+}
+
+/* ---------------- main animation loop (the only rAF) ---------------- */
+let lastFrame = performance.now();
+function frame(now){
+  const dt = Math.min(.05, (now - lastFrame) / 1000); lastFrame = now;
+  if (S.layoutDirty) relayout();
+  S.angle += dt * 0.045;
+
+  if (S.revealQ.length) {
+    S.revealBudget = Math.min(S.revealBudget + dt * S.revealRate, 4 + dt * S.revealRate);
+    while (S.revealQ.length && S.revealBudget >= 1) { S.revealBudget--; revealTile(S.revealQ.shift(), now); }
+  } else S.revealBudget = Math.min(S.revealBudget, 1);
+
+  if (S.phase === 'scanning' && S.scanDone && !S.revealQ.length) setReady();
+
+  const P = L.pile, ang = S.angle, base = P.ts / BASE;
+  const sorting = S.phase === 'sorting';
+  for (let i = 0, n = S.tiles.length; i < n; i++) {
+    const t = S.tiles[i];
+    if (t.state === 'pile') {
+      const rr = P.c * Math.sqrt(t.j + .5), th = t.j * GA + ang;
+      const x = P.cx + rr * Math.cos(th), y = P.cy + rr * Math.sin(th);
+      if (sorting && now >= t.launchAt) {
+        t.state = 'fly'; t.x0 = x; t.y0 = y; t.s0 = base;
+        let r0 = (t.tilt + ang) % (2 * Math.PI); if (r0 > Math.PI) r0 -= 2 * Math.PI;
+        t.r0 = r0; t.el.style.zIndex = String(100000 + t.order);
+      } else {
+        const p = (now - t.popAt) / 430;
+        const k = p >= 1 ? 1 : easeOutBack(Math.max(0, p));
+        setT(t.el, x, y, t.tilt + ang, base * k);
+        continue;
+      }
+    }
+    if (t.state === 'fly') {
+      const p = Math.min(1, (now - t.launchAt) / t.dur);
+      const tg = slotPos(t.cat, t.slot);
+      if (p >= 1) { t.state = 'landed'; setT(t.el, tg.x, tg.y, 0, tg.s / BASE); t.el.style.zIndex = '1'; onLand(t, now); continue; }
+      const e = easeInOutCubic(p);
+      const dx = tg.x - t.x0, dy = tg.y - t.y0, d = Math.hypot(dx, dy) || 1;
+      const cx = (t.x0 + tg.x) / 2 + (-dy / d) * d * 0.3 * t.side;
+      const cy = (t.y0 + tg.y) / 2 + (dx / d) * d * 0.3 * t.side - d * 0.12;
+      const u = 1 - e;
+      const x = u*u*t.x0 + 2*u*e*cx + e*e*tg.x;
+      const y = u*u*t.y0 + 2*u*e*cy + e*e*tg.y;
+      const s = lerp(t.s0, tg.s / BASE, e) * (1 + 0.32 * Math.sin(Math.PI * p));
+      setT(t.el, x, y, t.r0 * (1 - easeOutCubic(p)), s);
+    }
+  }
+  if (S.statsDirty) renderStats();
+  requestAnimationFrame(frame);
+}
+
+/* ---------------- stats ---------------- */
+const statEls = {total: $('#sTotal'), photos: $('#sPhotos'), videos: $('#sVideos'), dups: $('#sDups'), space: $('#sSpace')};
+const shown = {};
+function setText(el, key, v){ if (shown[key] !== v) { shown[key] = v; el.textContent = v; } }
+function renderStats(){
+  S.statsDirty = false;
+  const d = S.disp;
+  setText(statEls.total, 'total', fmt(d.total || 0));
+  let ph = 0, vi = 0;
+  for (const c of CATS) {
+    const v = Math.round(d[c.id] || 0);
+    if (c.group === 'photos') ph += v; else if (c.group === 'videos') vi += v;
+    setText(c.pill, 'pill_' + c.id, fmt(v));
+  }
+  setText(statEls.photos, 'photos', fmt(ph));
+  setText(statEls.videos, 'videos', fmt(vi));
+  setText(statEls.dups, 'dups', fmt(d.dups || 0));
+  setText(statEls.space, 'space', fmtBytes(d.space || 0));
+}
+function resetDisp(){
+  S.disp = {total: 0, space: 0}; for (const c of CATS) S.disp[c.id] = 0; S.statsDirty = true;
+}
+function finalDisp(){
+  S.disp.total = S.items.length;
+  for (const c of CATS) S.disp[c.id] = S.catTotals[c.id] || 0;
+  S.disp.space = S.dupBytes; S.statsDirty = true;
+}
+function bump(cat, now){
+  if (now - cat.lastBump < 70) return; cat.lastBump = now;
+  cat.pill.animate([{transform:'scale(1)'},{transform:'scale(1.3)'},{transform:'scale(1)'}], {duration: 230, easing: 'ease-out'});
+}
+
+/* ---------------- status / toolbar ---------------- */
+const statusEl = $('#status');
+function status(s){ statusEl.textContent = s; }
+function syncToolbar(){
+  const busy = S.phase === 'scanning' || S.phase === 'sorting' || S.organising;
+  $('#bChoose').disabled = busy; $('#bDemo').disabled = busy;
+  $('#bReplay').disabled = !(S.phase === 'ready' || S.phase === 'sorted') || S.organising;
+  $('#bSort').disabled = S.phase !== 'ready';
+  $('#bOrganise').disabled = !(S.phase === 'ready' || S.phase === 'sorted') || S.organising && !panelOpen;
+  $('#toolbar').classList.toggle('faded', S.phase === 'sorting');
+  $('#toolbar').classList.toggle('hidden', S.toolbarHidden);
+}
+
+/* ---------------- reset ---------------- */
+function resetAll(){
+  S.scanToken++;
+  hidePanel();
+  for (const t of S.tiles) t.el.remove();
+  for (const u of S.blobUrls) URL.revokeObjectURL(u);
+  S.blobUrls = []; extThumbCache.clear();
+  Object.assign(S, {items: [], tiles: [], revealQ: [], revealed: 0, nextJ: 0, scanDone: false, analysed: 0,
+    landedCount: 0, catTotals: {}, catAnim: {}, dupBytes: 0, undoLog: null, lastResult: null, dir: null, demo: false, readOnly: false, animTotal: 0});
+  resetDisp(); S.layoutDirty = true;
+  $('#drop').classList.add('hidden');
+}
+function setFolderName(name){
+  S.folderName = name;
+  $('#title').innerHTML = `Sorting my <span class="serif" id="folderName">${esc(name)}</span> folder`;
+}
+
+/* ---------------- thumbnails & analysis ---------------- */
+const THUMB = 96;
+function newCanvas(w = THUMB, h = THUMB){ const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
+function canvasStats(ctx){
+  const d = ctx.getImageData(0, 0, THUMB, THUMB).data;
+  let r = 0, g = 0, b = 0; const n = d.length / 4;
+  for (let i = 0; i < d.length; i += 4) { r += d[i]; g += d[i+1]; b += d[i+2]; }
+  r /= n; g /= n; b /= n;
+  return {r, g, b, bright: (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255};
+}
+function drawCrop(ctx, src, w, h){
+  const s = Math.min(w, h);
+  ctx.drawImage(src, (w - s) / 2, (h - s) / 2, s, s, 0, 0, THUMB, THUMB);
+}
+function toThumbURL(canvas){
+  // synchronous and fast for 96px; canvas.toBlob waits for a rendered frame, which throttles big scans
+  return Promise.resolve(canvas.toDataURL('image/jpeg', .82));
+}
+const extThumbCache = new Map();
+async function extThumb(ext, tint){
+  const key = ext + '|' + (tint || '');
+  if (extThumbCache.has(key)) return extThumbCache.get(key);
+  const c = newCanvas(), x = c.getContext('2d');
+  x.fillStyle = tint || '#f1eee8'; x.fillRect(0, 0, THUMB, THUMB);
+  x.fillStyle = 'rgba(0,0,0,.06)'; x.fillRect(0, 0, THUMB, 22);
+  x.fillStyle = '#8f897e'; x.font = '600 21px Inter, system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText((ext || 'FILE').toUpperCase().slice(0, 5), THUMB / 2, THUMB / 2 + 8);
+  const p = toThumbURL(c); extThumbCache.set(key, p); return p;
+}
+
+function classifyImage(o){
+  const lname = o.name.toLowerCase();
+  if (/screen ?shot|screenshot|schermata|bildschirmfoto|captura de pantalla/.test(lname)) return 'screens';
+  if (!o.decoded) return 'everyday';
+  const ratio = Math.max(o.w, o.h) / Math.max(1, Math.min(o.w, o.h));
+  if (o.ext === 'png' && ratio >= 1.7 && ratio <= 2.4) return 'screens';
+  if (o.bright < 0.3) return 'night';
+  if (o.r - o.b > 26 && o.r > o.b * 1.18) return 'golden';
+  if (o.b > o.r + 3) return 'sky';
+  if (o.h > o.w) return 'portrait';
+  return 'everyday';
+}
+function classifyVideo(d){
+  if (d == null || !isFinite(d)) return 'broll';
+  return d < 10 ? 'quick' : d <= 60 ? 'broll' : 'long';
+}
+
+async function decodeImage(file){
+  try {
+    const bmp = await createImageBitmap(file, {resizeWidth: 320, resizeQuality: 'medium', imageOrientation: 'from-image'});
+    return {src: bmp, w: bmp.width, h: bmp.height, close: () => bmp.close()};
+  } catch (e) { /* fall back to <img> */ }
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image(); img.src = url; await img.decode();
+    if (!img.naturalWidth) throw new Error('empty');
+    return {src: img, w: img.naturalWidth, h: img.naturalHeight, close: () => URL.revokeObjectURL(url)};
+  } catch (e) { URL.revokeObjectURL(url); return null; }
+}
+
+function analyseVideo(file){
+  return new Promise(res => {
+    const v = document.createElement('video');
+    v.muted = true; v.preload = 'metadata'; v.playsInline = true;
+    const url = URL.createObjectURL(file);
+    let done = false, dur = null, probing = false;
+    const finish = canvas => {
+      if (done) return; done = true; clearTimeout(to);
+      v.removeAttribute('src'); try { v.load(); } catch (e) {}
+      URL.revokeObjectURL(url); res({duration: dur, canvas});
+    };
+    const to = setTimeout(() => finish(null), 9000);
+    const seekToFrame = () => { try { v.currentTime = Math.min(1, (dur || 2) / 2); } catch (e) { finish(null); } };
+    v.onloadedmetadata = () => {
+      if (isFinite(v.duration)) { dur = v.duration; seekToFrame(); }
+      else { probing = true; v.currentTime = 1e7; } // e.g. MediaRecorder webm: no duration in header
+    };
+    v.ondurationchange = () => { if (probing && isFinite(v.duration)) { probing = false; dur = v.duration; seekToFrame(); } };
+    v.onseeked = () => {
+      if (probing) { if (isFinite(v.duration)) { probing = false; dur = v.duration; seekToFrame(); } return; }
+      try {
+        const c = newCanvas(); const x = c.getContext('2d', {willReadFrequently: true});
+        if (!v.videoWidth) return finish(null);
+        drawCrop(x, v, v.videoWidth, v.videoHeight);
+        finish(c);
+      } catch (e) { finish(null); }
+    };
+    v.onerror = () => finish(null);
+    v.src = url;
+  });
+}
+
+async function analyseItem(item, wantThumb){
+  if (item.kind === 'image') {
+    const im = await decodeImage(item.file);
+    if (!im) {
+      item.cat = classifyImage({name: item.name, ext: item.ext, decoded: false});
+      if (wantThumb) item.thumb = await extThumb(item.ext, '#ece7df');
+      return;
+    }
+    const c = newCanvas(), x = c.getContext('2d', {willReadFrequently: true});
+    drawCrop(x, im.src, im.w, im.h); im.close();
+    const st = canvasStats(x);
+    item.cat = classifyImage({name: item.name, ext: item.ext, decoded: true, w: im.w, h: im.h, ...st});
+    if (wantThumb) item.thumb = await toThumbURL(c);
+  } else if (item.kind === 'video') {
+    const r = await analyseVideo(item.file);
+    item.duration = r.duration; item.cat = classifyVideo(r.duration);
+    if (wantThumb) item.thumb = r.canvas ? await toThumbURL(r.canvas) : await extThumb(item.ext, '#e6e1f0');
+  } else {
+    item.cat = 'docs';
+    if (wantThumb) item.thumb = await extThumb(item.ext);
+  }
+}
+
+/* ---------------- duplicates ---------------- */
+function fnv(buf){ // fallback if crypto.subtle is unavailable
+  const a = new Uint8Array(buf); let h1 = 0x811c9dc5, h2 = 0x1b873593;
+  for (let i = 0; i < a.length; i++) { h1 = Math.imul(h1 ^ a[i], 16777619); h2 = Math.imul(h2 ^ a[i], 2246822519); }
+  return (h1 >>> 0).toString(16) + (h2 >>> 0).toString(16);
+}
+async function hashFile(file){
+  let buf;
+  if (file.size > 8 * MB) {
+    const a = await file.slice(0, 4 * MB).arrayBuffer(), b = await file.slice(file.size - 4 * MB).arrayBuffer();
+    const u = new Uint8Array(a.byteLength + b.byteLength); u.set(new Uint8Array(a), 0); u.set(new Uint8Array(b), a.byteLength); buf = u.buffer;
+  } else buf = await file.arrayBuffer();
+  if (crypto && crypto.subtle) {
+    const d = await crypto.subtle.digest('SHA-256', buf);
+    return Array.from(new Uint8Array(d), x => x.toString(16).padStart(2, '0')).join('');
+  }
+  return fnv(buf);
+}
+async function findDuplicates(items, token){
+  const bySize = new Map();
+  for (const it of items) if (it.file && it.size > 0) { const k = it.size; if (!bySize.has(k)) bySize.set(k, []); bySize.get(k).push(it); }
+  const cands = [...bySize.values()].filter(g => g.length > 1).flat();
+  if (!cands.length) return;
+  await pool(cands, 4, async it => { if (token !== S.scanToken) return; try { it.hash = it.size + ':' + await hashFile(it.file); } catch (e) { it.hash = null; } });
+  const byHash = new Map();
+  for (const it of cands) if (it.hash) { if (!byHash.has(it.hash)) byHash.set(it.hash, []); byHash.get(it.hash).push(it); }
+  for (const g of byHash.values()) {
+    if (g.length < 2) continue;
+    g.sort((a, b) => a.name.length - b.name.length || a.name.localeCompare(b.name));
+    for (let i = 1; i < g.length; i++) { g[i].origCat = g[i].cat; g[i].cat = 'dups'; g[i].dupOf = g[0].name; if (g[i].tile) g[i].tile.cat = 'dups'; }
+  }
+}
+
+/* ---------------- scanning a real folder ---------------- */
+async function loadFiles(sources, folderName, opts){
+  // sources: [{name, handle?, file?}]
+  resetAll();
+  S.dir = opts.dir || null; S.readOnly = !opts.dir; S.demo = false;
+  setFolderName(folderName);
+  const token = S.scanToken;
+  S.phase = 'scanning'; syncToolbar();
+  const list = sources.filter(s => !skipName(s.name));
+  status(`Scanning… 0 / ${fmt(list.length)}`);
+  if (!list.length) { S.phase = 'empty'; status('No files found directly inside this folder'); syncToolbar(); $('#drop').classList.remove('hidden'); return; }
+  S.items = list.map(s => ({name: s.name, ext: extOf(s.name), handle: s.handle || null, file: s.file || null, size: 0, kind: kindOf(s.name, s.file && s.file.type), cat: null}));
+  // which files get a tile in the animation (all of them, or a random 1,500)
+  const animIdx = new Set(shuffle(S.items.map((_, i) => i)).slice(0, MAX_ANIM));
+  S.items.forEach((it, i) => it.animated = animIdx.has(i));
+  S.animTotal = animIdx.size;
+  S.revealRate = Math.max(25, S.animTotal / 2.2);
+  S.layoutDirty = true;
+  // put tiles with thumbnails in spiral order as they finish
+  const order = S.items.slice().sort((a, b) => (a.kind === 'other') - (b.kind === 'other'));
+  await pool(order, 6, async it => {
+    if (token !== S.scanToken) return;
+    try {
+      if (!it.file) it.file = await it.handle.getFile();
+      it.size = it.file.size;
+      if (it.kind === 'other' && it.file.type) it.kind = kindOf(it.name, it.file.type);
+      await analyseItem(it, it.animated);
+    } catch (e) { it.cat = it.cat || (it.kind === 'video' ? 'broll' : it.kind === 'image' ? 'everyday' : 'docs'); it.error = String(e && e.message || e); if (it.animated && !it.thumb) it.thumb = await extThumb(it.ext); }
+    if (token !== S.scanToken) return;
+    S.analysed++;
+    if (it.animated) { const t = makeTile(it); S.revealQ.push(t); }
+    else { S.extraCounted = (S.extraCounted || 0) + 1; }
+    if (S.analysed % 3 === 0 || S.analysed === S.items.length) status(`Scanning… ${fmt(S.analysed)} / ${fmt(S.items.length)}`);
+  });
+  if (token !== S.scanToken) return;
+  status('Checking for duplicates…');
+  await findDuplicates(S.items, token);
+  if (token !== S.scanToken) return;
+  S.scanDone = true; // the frame loop calls setReady() once every tile has popped in
+}
+
+function computeTotals(){
+  S.catTotals = {}; S.catAnim = {}; S.dupBytes = 0;
+  for (const it of S.items) {
+    S.catTotals[it.cat] = (S.catTotals[it.cat] || 0) + 1;
+    if (it.cat === 'dups') S.dupBytes += it.size || 0;
+  }
+  for (const t of S.tiles) { t.cat = t.item.cat; S.catAnim[t.cat] = (S.catAnim[t.cat] || 0) + 1; }
+}
+function setReady(){
+  S.phase = 'ready';
+  computeTotals();
+  S.disp.total = S.items.length; S.statsDirty = true;
+  S.layoutDirty = true;
+  status('Press Sort');
+  syncToolbar();
+}
+
+/* ---------------- sorting ---------------- */
+function startSort(){
+  if (S.phase !== 'ready' || !S.tiles.length) return;
+  hidePanel();
+  computeTotals(); relayout();
+  resetDisp(); S.disp.total = S.items.length;
+  S.phase = 'sorting'; S.landedCount = 0; syncToolbar();
+  status('Sorting…');
+  const n = S.tiles.length;
+  const T = 5.2 + 2.6 * Math.min(1, n / MAX_ANIM);  // seconds, 5–8s regardless of count
+  const durEnd = .65, Lspan = (T - durEnd) * 1000;
+  const order = shuffle(S.tiles.slice());
+  const slotN = {};
+  const now = performance.now() + 120;
+  S.sortStart = now;
+  order.forEach((t, k) => {
+    const f = (k + 1) / n;
+    t.order = k;
+    t.launchAt = now + Lspan * Math.pow(f, 0.5);    // slow at first, then faster and faster
+    t.dur = lerp(1150, durEnd * 1000, f);
+    t.side = Math.random() < .5 ? -1 : 1;
+    t.slot = slotN[t.cat] = (slotN[t.cat] ?? -1) + 1;
+  });
+}
+function onLand(t, now){
+  S.landedCount++;
+  const c = t.cat, w = (S.catTotals[c] || 1) / (S.catAnim[c] || 1);
+  S.disp[c] = Math.min(S.catTotals[c] || 0, (S.disp[c] || 0) + w);
+  if (c === 'dups') S.disp.space = S.dupBytes * Math.min(1, (S.disp.dups || 0) / Math.max(1, S.catTotals.dups || 1));
+  S.statsDirty = true;
+  bump(CAT[c], now);
+  if (S.landedCount === S.tiles.length) {
+    finalDisp();
+    S.phase = 'sorted';
+    status(`All sorted ✓ in ${((now - S.sortStart) / 1000).toFixed(1)}s`);
+    syncToolbar();
+    setTimeout(() => { if (S.phase === 'sorted' && !panelOpen) showOrganise(); }, 750);
+  }
+}
+
+/* ---------------- replay ---------------- */
+function replay(){
+  if (!(S.phase === 'ready' || S.phase === 'sorted') || S.organising) return;
+  hidePanel();
+  for (const t of S.tiles) { t.state = 'hidden'; t.popAt = Infinity; t.el.style.transform = 'scale(0)'; t.el.style.zIndex = ''; }
+  resetDisp();
+  S.revealQ = S.tiles.slice().sort((a, b) => a.j - b.j);
+  S.nextJ = 0; S.revealed = 0; S.revealBudget = 0;
+  S.revealRate = Math.max(25, S.tiles.length / 2.2);
+  S.scanDone = true; S.phase = 'scanning';
+  status('Scanning…');
+  syncToolbar();
+}
+
+/* ---------------- demo ---------------- */
+function rnd(a, b){ return a + Math.random() * (b - a); }
+function pick(a){ return a[Math.random() * a.length | 0]; }
+function drawDemo(x, kind){
+  const W = THUMB;
+  const grad = (stops) => { const g = x.createLinearGradient(0, 0, 0, W); stops.forEach(([o, c]) => g.addColorStop(o, c)); return g; };
+  if (kind === 'golden') {
+    const h = rnd(5, 32);
+    x.fillStyle = grad([[0, `hsl(${h+300 > 360 ? h : h+330},70%,${rnd(45,58)}%)`], [.55, `hsl(${h+12},92%,${rnd(58,66)}%)`], [1, `hsl(${h+30},95%,${rnd(68,76)}%)`]]);
+    x.fillRect(0, 0, W, W);
+    x.fillStyle = `hsla(48,100%,88%,.95)`; x.beginPath(); x.arc(rnd(25, 70), rnd(44, 62), rnd(9, 16), 0, 7); x.fill();
+    x.fillStyle = `hsl(${h},45%,${rnd(22,32)}%)`; x.beginPath(); x.moveTo(0, W);
+    for (let i = 0; i <= 6; i++) x.lineTo(i * W / 6, rnd(64, 82)); x.lineTo(W, W); x.fill();
+  } else if (kind === 'night') {
+    x.fillStyle = grad([[0, `hsl(${rnd(220,255)},55%,${rnd(6,11)}%)`], [1, `hsl(${rnd(235,275)},40%,${rnd(16,24)}%)`]]); x.fillRect(0, 0, W, W);
+    for (let i = 0; i < 26; i++) { x.fillStyle = `rgba(255,255,240,${rnd(.4,1)})`; x.fillRect(rnd(0, W), rnd(0, W * .7), rnd(.8, 1.8), rnd(.8, 1.8)); }
+    if (Math.random() < .5) { x.fillStyle = '#f4efd9'; x.beginPath(); x.arc(rnd(20, 76), rnd(14, 36), rnd(5, 9), 0, 7); x.fill(); }
+    x.fillStyle = '#05060d'; x.beginPath(); x.moveTo(0, W); for (let i = 0; i <= 8; i++) x.lineTo(i * W / 8, rnd(70, 88)); x.lineTo(W, W); x.fill();
+    if (Math.random() < .5) for (let i = 0; i < 6; i++) { x.fillStyle = `hsla(${rnd(30,50)},100%,70%,.9)`; x.fillRect(rnd(0, W), rnd(80, 92), 1.6, 1.6); }
+  } else if (kind === 'sky') {
+    const h = rnd(195, 215);
+    x.fillStyle = grad([[0, `hsl(${h},70%,${rnd(68,80)}%)`], [.55, `hsl(${h+5},75%,${rnd(58,66)}%)`], [.56, `hsl(${h+5},65%,${rnd(36,46)}%)`], [1, `hsl(${h+10},70%,${rnd(26,34)}%)`]]);
+    x.fillRect(0, 0, W, W);
+    x.fillStyle = 'rgba(255,255,255,.85)';
+    for (let i = 0; i < 3; i++) { const cx = rnd(0, W), cy = rnd(10, 40); for (let k = 0; k < 4; k++) { x.beginPath(); x.arc(cx + k * 6, cy + rnd(-2, 2), rnd(5, 8), 0, 7); x.fill(); } }
+    x.strokeStyle = 'rgba(255,255,255,.35)'; x.lineWidth = 1;
+    for (let i = 0; i < 6; i++) { const y = rnd(58, 94); x.beginPath(); x.moveTo(rnd(0, 40), y); x.lineTo(rnd(50, 96), y); x.stroke(); }
+  } else if (kind === 'screens') {
+    const dark = Math.random() < .3;
+    x.fillStyle = dark ? '#1b1c22' : '#f5f5f7'; x.fillRect(0, 0, W, W);
+    x.fillStyle = dark ? '#2a2c34' : '#fff'; x.fillRect(0, 0, W, 14);
+    const hue = rnd(0, 360);
+    for (let y = 20; y < W - 6; y += rnd(13, 20)) {
+      const right = Math.random() < .5; const w = rnd(30, 64);
+      x.fillStyle = right ? `hsl(${hue},80%,58%)` : (dark ? '#3a3c46' : '#e4e5ea');
+      x.beginPath(); x.roundRect(right ? W - w - 6 : 6, y, w, 10, 5); x.fill();
+    }
+  } else if (kind === 'portrait') {
+    const h = rnd(85, 118);
+    x.fillStyle = grad([[0, `hsl(${h},${rnd(14,24)}%,${rnd(62,74)}%)`], [1, `hsl(${h+8},${rnd(12,22)}%,${rnd(48,58)}%)`]]); x.fillRect(0, 0, W, W);
+    for (let i = 0; i < 7; i++) { x.fillStyle = `hsla(${h+rnd(-15,15)},30%,85%,.35)`; x.beginPath(); x.arc(rnd(0, W), rnd(0, W * .6), rnd(5, 12), 0, 7); x.fill(); }
+    x.fillStyle = `hsl(${rnd(200,230)},10%,${rnd(30,45)}%)`; x.beginPath(); x.ellipse(48, 102, 34, 30, 0, 0, 7); x.fill();
+    x.fillStyle = `hsl(${rnd(22,30)},${rnd(28,40)}%,${rnd(55,68)}%)`; x.beginPath(); x.ellipse(48, 46, 15, 18, 0, 0, 7); x.fill();
+    x.fillStyle = `hsl(${rnd(20,30)},30%,${rnd(14,28)}%)`; x.beginPath(); x.ellipse(48, 34, 16, 10, 0, Math.PI, 0); x.fill();
+  } else { // everyday: parks, streets, food, interiors in neutral greens/greys
+    const scene = pick(['park', 'street', 'table']);
+    if (scene === 'park') {
+      x.fillStyle = grad([[0, `hsl(${rnd(40,70)},12%,${rnd(80,88)}%)`], [.5, `hsl(${rnd(80,110)},${rnd(30,45)}%,${rnd(48,58)}%)`], [1, `hsl(${rnd(85,115)},${rnd(35,50)}%,${rnd(35,44)}%)`]]); x.fillRect(0, 0, W, W);
+      for (let i = 0; i < 4; i++) { x.fillStyle = `hsl(${rnd(90,130)},35%,${rnd(28,40)}%)`; x.beginPath(); x.arc(rnd(0, W), rnd(38, 56), rnd(8, 16), 0, 7); x.fill(); }
+    } else if (scene === 'street') {
+      x.fillStyle = `hsl(${rnd(30,60)},8%,${rnd(72,84)}%)`; x.fillRect(0, 0, W, W);
+      for (let i = 0; i < 6; i++) { x.fillStyle = `hsl(${rnd(20,60)},${rnd(5,15)}%,${rnd(40,70)}%)`; const w = rnd(10, 24); x.fillRect(i * 16 + rnd(-3, 3), rnd(18, 50), w, W); }
+      x.fillStyle = '#5d5d5a'; x.fillRect(0, 78, W, 18);
+    } else {
+      x.fillStyle = `hsl(${rnd(30,50)},${rnd(8,16)}%,${rnd(64,74)}%)`; x.fillRect(0, 0, W, W);
+      x.fillStyle = '#f4f2ee'; x.beginPath(); x.arc(48, 50, 30, 0, 7); x.fill();
+      x.fillStyle = `hsl(${rnd(90,130)},40%,45%)`; x.beginPath(); x.arc(42, 46, 10, 0, 7); x.fill();
+      x.fillStyle = `hsl(${rnd(0,15)},55%,50%)`; x.beginPath(); x.arc(56, 56, 8, 0, 7); x.fill();
+    }
+  }
+}
+async function startDemo(){
+  resetAll();
+  S.demo = true; S.readOnly = false;
+  setFolderName('Camera Roll');
+  S.phase = 'scanning'; syncToolbar();
+  status('Making demo photos…');
+  const token = S.scanToken;
+  const plan = [['golden',105],['night',80],['sky',95],['screens',55],['portrait',70],['everyday',100],['vq',18],['vb',14],['vl',8],['docs',22]];
+  const specs = [];
+  let num = 1000 + (Math.random() * 3000 | 0);
+  for (const [k, n] of plan) for (let i = 0; i < n; i++) specs.push(k);
+  shuffle(specs);
+  const items = [];
+  const c = newCanvas(), x = c.getContext('2d', {willReadFrequently: true});
+  const date = () => `2026-${String(1 + Math.random() * 12 | 0).padStart(2, '0')}-${String(1 + Math.random() * 28 | 0).padStart(2, '0')}`;
+  for (let i = 0; i < specs.length; i++) {
+    const k = specs[i];
+    let it;
+    if (k === 'docs') {
+      const ext = pick(['pdf','pdf','zip','docx','xlsx','txt','psd','key']);
+      it = {name: pick(['Invoice','Boarding pass','Notes','Contract','Receipt','Menu','Itinerary']) + ' ' + (i % 40) + '.' + ext, ext, kind: 'other', cat: 'docs', size: rnd(.05, 18) * MB};
+      it.thumb = await extThumb(ext);
+    } else if (k[0] === 'v') {
+      const scene = pick(['golden','sky','everyday','night']);
+      drawDemo(x, scene);
+      const dur = k === 'vq' ? rnd(2, 9.5) : k === 'vb' ? rnd(12, 58) : rnd(70, 600);
+      it = {name: `IMG_${num++}.MOV`, ext: 'mov', kind: 'video', duration: dur, cat: classifyVideo(dur), size: dur * rnd(.8, 1.6) * MB};
+      it.thumb = await toThumbURL(c);
+    } else {
+      drawDemo(x, k);
+      const st = canvasStats(x);
+      const shot = k === 'screens';
+      const ext = shot ? 'png' : 'jpg';
+      const w = shot ? 1170 : k === 'portrait' ? 3024 : 4032, h = shot ? 2532 : k === 'portrait' ? 4032 : 3024;
+      const name = shot ? `Screenshot ${date()} at ${10 + i % 12}.${String(i % 60).padStart(2, '0')}.png` : `IMG_${num++}.JPG`;
+      it = {name, ext, kind: 'image', w, h, size: shot ? rnd(.4, 2.5) * MB : rnd(1.6, 6.5) * MB};
+      it.cat = classifyImage({name, ext, decoded: true, w, h, ...st});
+      it.thumb = await toThumbURL(c);
+    }
+    it.animated = true;
+    items.push(it);
+    if (token !== S.scanToken) return;
+  }
+  // a few duplicates: same picture, longer name
+  const photos = items.filter(i => i.kind === 'image');
+  for (let i = 0; i < 24; i++) {
+    const o = pick(photos);
+    items.splice(Math.random() * items.length | 0, 0, {name: o.name.replace(/(\.\w+)$/, ' copy$1'), ext: o.ext, kind: 'image', cat: 'dups', dupOf: o.name, origCat: o.cat, size: o.size, thumb: o.thumb, animated: true});
+  }
+  S.items = items; S.animTotal = items.length;
+  S.revealRate = items.length / 2.4;
+  S.layoutDirty = true;
+  for (const it of items) S.revealQ.push(makeTile(it));
+  S.analysed = items.length;
+  status(`Scanning… ${fmt(items.length)} files`);
+  S.scanDone = true;
+}
+
+/* ---------------- choosing a folder ---------------- */
+async function chooseFolder(){
+  if (S.organising) return;
+  if (HAS_FS) {
+    let dir;
+    try { dir = await window.showDirectoryPicker({mode: 'readwrite', id: 'photo-sorter'}); }
+    catch (e) { if (e.name !== 'AbortError') status('Could not open that folder: ' + e.message); return; }
+    return loadDirectory(dir);
+  }
+  $('#fileInput').value = ''; $('#fileInput').click();
+}
+async function loadDirectory(dir){
+  const src = [];
+  for await (const h of dir.values()) if (h.kind === 'file') src.push({name: h.name, handle: h}); // top level only, never subfolders
+  return loadFiles(src, dir.name, {dir});
+}
+$('#fileInput').addEventListener('change', e => {
+  const files = [...e.target.files].filter(f => (f.webkitRelativePath || f.name).split('/').length <= 2);
+  const folder = (e.target.files[0] && e.target.files[0].webkitRelativePath.split('/')[0]) || 'photos';
+  loadFiles(files.map(f => ({name: f.name, file: f})), folder, {dir: null});
+});
+
+// drag & drop a folder onto the page
+addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('dragging'); });
+addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('dragging'); });
+addEventListener('drop', async e => {
+  e.preventDefault(); document.body.classList.remove('dragging');
+  if (S.phase === 'scanning' || S.phase === 'sorting' || S.organising) return;
+  const item = e.dataTransfer.items && e.dataTransfer.items[0]; if (!item) return;
+  if (item.getAsFileSystemHandle) {
+    const h = await item.getAsFileSystemHandle();
+    if (h && h.kind === 'directory') return loadDirectory(h);
+    return status('Drop a folder, not a single file');
+  }
+  const entry = item.webkitGetAsEntry && item.webkitGetAsEntry();
+  if (!entry || !entry.isDirectory) return status('Drop a folder, not a single file');
+  const reader = entry.createReader(), entries = [];
+  for (;;) { const batch = await new Promise((r, j) => reader.readEntries(r, j)); if (!batch.length) break; entries.push(...batch); }
+  const files = await Promise.all(entries.filter(en => en.isFile).map(en => new Promise(r => en.file(f => r({name: f.name, file: f}), () => r(null)))));
+  loadFiles(files.filter(Boolean), entry.name, {dir: null});
+});
+
+/* ---------------- organise panel ---------------- */
+const panel = $('#panel'), box = $('#panelBox');
+let panelOpen = false;
+function positionPanel(){
+  const r = $('#pilebox').getBoundingClientRect();
+  Object.assign(panel.style, {left: r.left + 10 + 'px', top: r.top + 'px', width: r.width - 20 + 'px', height: r.height + 'px'});
+}
+function showPanel(html){
+  box.innerHTML = html; positionPanel();
+  panelOpen = true; panel.style.visibility = 'visible';
+  requestAnimationFrame(() => panel.classList.add('show'));
+  syncToolbar();
+}
+function hidePanel(){ panelOpen = false; panel.classList.remove('show'); panel.style.visibility = 'hidden'; syncToolbar(); }
+hidePanel();
+
+function plannedFolders(){ return new Set(S.items.map(i => CAT[i.cat].path.join('/'))); }
+function showOrganise(){
+  if (S.organising) return;
+  if (S.lastResult) return showDone(S.lastResult);
+  const name = `<span class="serif">${esc(S.folderName)}</span>`;
+  if (S.demo) return showPanel(`<h3>This is a demo</h3><p>These ${fmt(S.items.length)} photos are made up, so there is nothing to organise.</p><p>Choose a real folder (or drop one on the page) and the Organise step will sort the actual files into subfolders.</p><div class="row"><button class="btn primary" data-a="close">Got it</button></div>`);
+  if (!HAS_FS || S.readOnly) return showPanel(`<h3>Organising needs Chrome or Edge</h3><p>${HAS_FS ? 'This folder was opened read-only.' : 'This browser can show the animation, but it can’t move files on your computer.'} To sort the files for real, open this page in Google Chrome or Microsoft Edge and choose the folder with <b>Choose folder</b>.</p><div class="row"><button class="btn primary" data-a="close">OK</button></div>`);
+  const n = S.items.length, f = plannedFolders().size;
+  showPanel(`<h3>Organise ${fmt(n)} files?</h3>
+    <p>They’ll go into ${f} folder${f === 1 ? '' : 's'} inside ${name}. Nothing gets deleted: duplicates go into their own folder so you can check them first.</p>
+    <div class="seg"><button data-m="move" class="${S.mode === 'move' ? 'on' : ''}">Move files</button><button data-m="copy" class="${S.mode === 'copy' ? 'on' : ''}">Copy, keep originals</button></div>
+    <div class="row"><button class="btn ghost" data-a="close">Not now</button><button class="btn primary" data-a="go">Organise my files</button></div>`);
+}
+function showProgress(label, done, total){
+  if (!box.querySelector('.bar')) showPanel(`<h3>${label}</h3><div class="bar"><i></i></div><div class="small" id="prog"></div>`);
+  box.querySelector('.bar i').style.transform = `scaleX(${total ? done / total : 0})`;
+  box.querySelector('#prog').textContent = `${fmt(done)} / ${fmt(total)}`;
+}
+function failList(f){
+  if (!f.length) return '';
+  return `<div class="fails"><b>${f.length} file${f.length === 1 ? '' : 's'} couldn’t be handled and were left where they were:</b><br>${f.slice(0, 200).map(x => esc(x.name) + ' — ' + esc(x.error)).join('<br>')}${f.length > 200 ? '<br>…' : ''}</div>`;
+}
+function showDone(r){
+  const verb = r.mode === 'copy' ? 'copied into folders' : 'organised';
+  showPanel(`<h3 class="ok">✓ ${fmt(r.ok)} files ${verb}</h3>
+    <p>${r.mode === 'copy' ? 'Your originals are untouched. Undo removes the copies.' : 'Undo puts every file back where it was.'}</p>${failList(r.failed)}
+    <div class="row"><button class="btn ghost" data-a="undo">Undo</button><button class="btn primary" data-a="close">Done</button></div>`);
+}
+box.addEventListener('click', async e => {
+  const m = e.target.closest('[data-m]');
+  if (m) { S.mode = m.dataset.m; box.querySelectorAll('[data-m]').forEach(b => b.classList.toggle('on', b === m)); return; }
+  const a = e.target.closest('[data-a]'); if (!a) return;
+  if (a.dataset.a === 'close') hidePanel();
+  if (a.dataset.a === 'go') organise(S.mode);
+  if (a.dataset.a === 'undo') undo();
+});
+
+/* ---------------- file operations (File System Access API) ---------------- */
+async function ensurePermission(dir){
+  if (!dir.queryPermission) return true;
+  if (await dir.queryPermission({mode: 'readwrite'}) === 'granted') return true;
+  return (await dir.requestPermission({mode: 'readwrite'})) === 'granted';
+}
+async function exists(dir, name){
+  try { await dir.getFileHandle(name); return true; } catch (e) { if (e.name === 'TypeMismatchError') return true; }
+  try { await dir.getDirectoryHandle(name); return true; } catch (e) { return e.name === 'TypeMismatchError'; }
+}
+function makeFS(root){
+  const dirs = new Map(), created = [], reserved = new Map();
+  async function getDir(path, create = true){
+    const key = path.join('/');
+    if (!path.length) return root;
+    if (dirs.has(key)) return dirs.get(key);
+    const p = (async () => {
+      const parent = await getDir(path.slice(0, -1), create), name = path[path.length - 1];
+      try { return await parent.getDirectoryHandle(name); }
+      catch (e) {
+        if (e.name !== 'NotFoundError' || !create) throw e;
+        const h = await parent.getDirectoryHandle(name, {create: true}); created.push(path); return h;
+      }
+    })();
+    dirs.set(key, p);
+    p.catch(() => dirs.delete(key));
+    return p;
+  }
+  async function uniqueName(dir, key, name){
+    if (!reserved.has(key)) reserved.set(key, new Set());
+    const set = reserved.get(key);
+    const dot = name.lastIndexOf('.'), stem = dot > 0 ? name.slice(0, dot) : name, ext = dot > 0 ? name.slice(dot) : '';
+    for (let i = 0; i < 10000; i++) {
+      const cand = i ? `${stem} (${i})${ext}` : name;
+      if (set.has(cand)) continue;
+      set.add(cand);                         // reserve before awaiting: no races between workers
+      if (!(await exists(dir, cand))) return cand;
+    }
+    throw new Error('No free name');
+  }
+  return {getDir, uniqueName, created, reserved};
+}
+async function copyVerify(srcHandle, destDir, destName){
+  const file = await srcHandle.getFile();
+  const dst = await destDir.getFileHandle(destName, {create: true});
+  try {
+    const w = await dst.createWritable();
+    try { await w.write(file); await w.close(); } catch (e) { try { await w.abort(); } catch (_) {} throw e; }
+    const copy = await dst.getFile();
+    if (copy.size !== file.size) throw new Error(`copy is ${copy.size} bytes, expected ${file.size}`);
+  } catch (e) { try { await destDir.removeEntry(destName); } catch (_) {} throw e; }
+  return file.size;
+}
+// Move one file. Uses handle.move() when available; otherwise copy → verify size → remove original.
+async function relocate(fs, srcDir, srcName, srcHandle, destDir, destName, copyOnly){
+  if (!copyOnly && typeof srcHandle.move === 'function' && !S.forceCopy) {
+    try { await srcHandle.move(destDir, destName); return 'move'; }
+    catch (e) {
+      // only fall back if nothing happened
+      const stillThere = await exists(srcDir, srcName), arrived = await exists(destDir, destName);
+      if (!stillThere || arrived) throw e;
+    }
+  }
+  await copyVerify(srcHandle, destDir, destName);
+  if (copyOnly) return 'copy';
+  try { await srcDir.removeEntry(srcName); }
+  catch (e) { try { await destDir.removeEntry(destName); } catch (_) {} throw new Error('could not remove the original after copying: ' + e.message); }
+  return 'copymove';
+}
+async function isEmpty(dir){ for await (const _ of dir.values()) return false; return true; }
+
+async function organise(mode){
+  if (S.organising || !S.dir || S.demo) return;
+  if (!(await ensurePermission(S.dir).catch(() => false))) {
+    return showPanel(`<h3>Permission needed</h3><p>Chrome didn’t give this page permission to change the folder. Press Organise again and choose “Allow”, or pick the folder again with Choose folder.</p><div class="row"><button class="btn primary" data-a="close">OK</button></div>`);
+  }
+  S.organising = true; syncToolbar();
+  const root = S.dir, fs = makeFS(root);
+  const items = S.items.slice(), total = items.length, failed = [], log = [];
+  let done = 0;
+  box.innerHTML = ''; showProgress(mode === 'copy' ? 'Copying files…' : 'Organising files…', 0, total);
+  await pool(items, 4, async it => {
+    try {
+      const path = CAT[it.cat].path;
+      const dest = await fs.getDir(path);
+      const destName = await fs.uniqueName(dest, path.join('/'), it.name);
+      const how = await relocate(fs, root, it.name, it.handle, dest, destName, mode === 'copy');
+      log.push({item: it, name: it.name, path, destName, how});
+    } catch (e) {
+      const msg = e && e.name === 'TypeMismatchError' ? `a file with the same name as the folder “${CAT[it.cat].path.join('/')}” is in the way` : (e && e.message || String(e));
+      failed.push({name: it.name, error: msg});
+    }
+    done++; showProgress(null, done, total);
+  });
+  S.undoLog = {log, created: fs.created.slice(), mode};
+  S.lastResult = {ok: log.length, failed, mode};
+  S.organising = false; syncToolbar();
+  showDone(S.lastResult);
+  return S.lastResult;
+}
+
+async function undo(){
+  if (S.organising || !S.undoLog) return;
+  if (!(await ensurePermission(S.dir).catch(() => false))) return;
+  S.organising = true; syncToolbar();
+  const root = S.dir, fs = makeFS(root), {log, created, mode} = S.undoLog;
+  const failed = [], total = log.length; let done = 0, ok = 0;
+  box.innerHTML = ''; showProgress('Putting files back…', 0, total);
+  await pool(log.slice().reverse(), 4, async e => {
+    try {
+      const dest = await fs.getDir(e.path, false);
+      const h = await dest.getFileHandle(e.destName);
+      if (e.how === 'copy') {
+        // originals were never touched: only remove our copy, and only if the original is still there
+        const orig = await root.getFileHandle(e.name).then(x => x.getFile()).catch(() => null);
+        const mine = await h.getFile();
+        if (!orig || orig.size !== mine.size) throw new Error('original missing, copy kept');
+        await dest.removeEntry(e.destName);
+      } else {
+        const back = await fs.uniqueName(root, '', e.name);
+        await relocate(fs, dest, e.destName, h, root, back, false);
+        e.item.handle = await root.getFileHandle(back); e.item.name = back; e.item.file = null;
+      }
+      ok++;
+    } catch (err) { failed.push({name: e.name, error: err && err.message || String(err)}); }
+    done++; showProgress(null, done, total);
+  });
+  // remove only folders this tool created, and only if they're empty
+  for (const p of created.slice().sort((a, b) => b.length - a.length)) {
+    try {
+      const parent = await fs.getDir(p.slice(0, -1), false), d = await parent.getDirectoryHandle(p[p.length - 1]);
+      if (await isEmpty(d)) await parent.removeEntry(p[p.length - 1]);
+    } catch (e) {}
+  }
+  S.undoLog = failed.length ? S.undoLog : null; S.lastResult = null;
+  S.organising = false; syncToolbar();
+  showPanel(`<h3>↺ ${fmt(ok)} files put back</h3><p>${failed.length ? 'Some files couldn’t be put back automatically.' : 'Everything is back where it was.'}</p>${failList(failed)}<div class="row"><button class="btn primary" data-a="close">Close</button></div>`);
+  return {ok, failed};
+}
+
+/* ---------------- title editing ---------------- */
+const titleEl = $('#title');
+titleEl.addEventListener('click', () => {
+  if (titleEl.isContentEditable) return;
+  titleEl.contentEditable = 'true'; titleEl.focus();
+});
+titleEl.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === 'Escape') { e.preventDefault(); titleEl.blur(); } });
+titleEl.addEventListener('blur', () => { titleEl.contentEditable = 'false'; if (!titleEl.textContent.trim()) setFolderName(S.folderName || 'photos'); S.layoutDirty = true; });
+
+/* ---------------- toolbar & keyboard ---------------- */
+$('#bChoose').onclick = chooseFolder;
+$('#bDemo').onclick = startDemo;
+$('#bReplay').onclick = replay;
+$('#bSort').onclick = startSort;
+$('#bOrganise').onclick = () => panelOpen ? hidePanel() : showOrganise();
+addEventListener('keydown', e => {
+  if (titleEl.isContentEditable || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.target && /INPUT|TEXTAREA/.test(e.target.tagName)) return;
+  const k = e.key.toLowerCase();
+  if (e.code === 'Space') { e.preventDefault(); startSort(); }
+  else if (k === 'r') replay();
+  else if (k === 'h') { S.toolbarHidden = !S.toolbarHidden; syncToolbar(); }
+  else if (k === 'f') { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen().catch(() => {}); }
+});
+document.addEventListener('fullscreenchange', () => { S.layoutDirty = true; });
+if (document.fonts) document.fonts.ready.then(() => { S.layoutDirty = true; });
+
+/* ---------------- boot ---------------- */
+buildCards(); resetDisp(); $('#drop').classList.remove('hidden'); syncToolbar();
+if (!HAS_FS) status('Choose a folder or press Demo · organising files needs Chrome or Edge');
+requestAnimationFrame(frame);
+
+// small hook used for automated testing
+window.__sorter = {S, loadDirectory, startDemo, startSort, replay, organise, undo};
+</script>
+</body>
+</html>
