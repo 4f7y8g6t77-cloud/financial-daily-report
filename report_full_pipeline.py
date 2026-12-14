@@ -6,6 +6,7 @@ Output: $FDR_WORK_DIR/financial_daily_report_{DATE_STR}.pdf
         copia in $FDR_OUT_DIR (default /mnt/user-data/outputs)
 """
 import json, os, re, shutil
+from datetime import date
 from xml.sax.saxutils import escape
 from reportlab.lib.colors import HexColor
 from reportlab.lib.enums import TA_RIGHT
@@ -180,82 +181,122 @@ if bonds.get("SPREAD_BTP_BUND") in (None, "", "N/D"):
     _btp, _bund = num_val(bonds.get("BTP_10Y"), "yield"), num_val(bonds.get("BUND_10Y"), "yield")
     if _btp is not None and _bund is not None:
         bonds["SPREAD_BTP_BUND"] = round((_btp - _bund) * 100)
+        bonds.setdefault("_src", {})["SPREAD_BTP_BUND"] = ["calcolato BTP-Bund", "—"]
+
+# ---------------------------------------------------------------------------
+# Fonte e tier dal JSON: categoria["_src"][chiave] = [fonte, tier], altrimenti
+# categoria["_source"]/["_tier"]. Nessuna fonte dichiarata -> "N/D" (mai inventata).
+# ---------------------------------------------------------------------------
+NO_SRC = []
+
+def src(d, k):
+    s = (d.get("_src") or {}).get(k)
+    if isinstance(s, dict): s = [s.get("fonte"), s.get("tier")]
+    if s and s[0]: return str(s[0]), str(s[1] if len(s) > 1 and s[1] else "N/D")
+    if d.get("_source"): return str(d["_source"]), str(d.get("_tier") or "N/D")
+    return "N/D", "N/D"
+
+def row(label, d, k, kind, unit="", delta=None):
+    """[etichetta, valore, delta, fonte, tier]; annota i valori senza fonte."""
+    val = v(d, k, kind, unit)
+    fonte, tier = src(d, k)
+    if val != "N/D" and fonte == "N/D": NO_SRC.append(k)
+    return [label, val, v(d, delta, "delta") if delta else "N/D", fonte, tier]
+
+# Agenda: solo eventi dalla data del report in poi (calendario BCE/FOMC da fetch_market_data.py).
+try: REPORT_DAY = date.fromisoformat(DATE_STR)
+except ValueError: REPORT_DAY = date.today()
+
+def _day(e):
+    try: return date.fromisoformat(str(e.get("data")))
+    except ValueError: return None
+
+agenda = sorted((e for e in mkt.get("agenda", []) if _day(e) and _day(e) >= REPORT_DAY), key=_day)
+if not agenda:
+    QUALITY.append("Agenda senza eventi futuri: aggiornare CB_CALENDAR in fetch_market_data.py.")
+
+def next_meetings(evento, n=3):
+    """Prossime riunioni con decisione; '*' = SEP/dot plot."""
+    ms = [e for e in agenda if e.get("evento") == evento and e.get("decisione", True)][:n]
+    if not ms: QUALITY.append(f"Nessuna riunione {evento} futura nel calendario.")
+    return ", ".join(e["giorni"] + ("*" if "SEP" in e.get("nota", "") else "") for e in ms) or "N/D"
 
 story = []
 
 story += sec("PIAZZA AFFARI", "01")
 story.append(tbl([
-    ["FTSE MIB",v(idx,"FTSE_MIB","idx"),v(idx,"FTSE_MIB_DELTA","delta"),"MilanoFinanza","T2"],
-    ["DAX",v(idx,"DAX","idx"),v(idx,"DAX_DELTA","delta"),"MilanoFinanza","T2"],
-    ["CAC 40",v(idx,"CAC40","idx"),v(idx,"CAC40_DELTA","delta"),"MilanoFinanza","T2"],
-    ["EuroStoxx50",v(idx,"EUROSTOXX50","idx"),v(idx,"EUROSTOXX50_DELTA","delta"),"MilanoFinanza","T2"],
-    ["S&P 500",v(idx,"SP500","idx"),v(idx,"SP500_DELTA","delta"),"CNBC","T2"],
-    ["Nasdaq",v(idx,"NASDAQ","idx"),v(idx,"NASDAQ_DELTA","delta"),"CNBC","T2"],
-    ["Dow Jones",v(idx,"DJI","idx"),v(idx,"DJI_DELTA","delta"),"CNBC","T2"],
+    row("FTSE MIB", idx, "FTSE_MIB", "idx", delta="FTSE_MIB_DELTA"),
+    row("DAX", idx, "DAX", "idx", delta="DAX_DELTA"),
+    row("CAC 40", idx, "CAC40", "idx", delta="CAC40_DELTA"),
+    row("EuroStoxx50", idx, "EUROSTOXX50", "idx", delta="EUROSTOXX50_DELTA"),
+    row("S&P 500", idx, "SP500", "idx", delta="SP500_DELTA"),
+    row("Nasdaq", idx, "NASDAQ", "idx", delta="NASDAQ_DELTA"),
+    row("Dow Jones", idx, "DJI", "idx", delta="DJI_DELTA"),
 ], [5*cm,3*cm,3*cm,4.5*cm,1.5*cm], hdr=["Indice","Chiusura","Delta%","Fonte","Tier"], num_cols=(1,2)))
 story.append(Spacer(1,8))
 
 story += sec("OBBLIGAZIONARIO & SPREAD", "02")
 story.append(tbl([
-    ["BTP 10Y",v(bonds,"BTP_10Y","yield","%"),"N/D","MilanoFinanza","T2"],
-    ["Bund 10Y",v(bonds,"BUND_10Y","yield","%"),"N/D","web_search","T2"],
-    ["Spread BTP-Bund",v(bonds,"SPREAD_BTP_BUND","bp"," bp"),"N/D","calcolato","—"],
-    ["OAT 10Y",v(bonds,"OAT_10Y","yield","%"),"N/D","WGB","T2"],
-    ["UST 2Y",v(bonds,"UST_2Y","yield","%"),"N/D","web_search","T2"],
-    ["UST 10Y",v(bonds,"UST_10Y","yield","%"),"N/D","web_search","T2"],
-    ["UST 30Y",v(bonds,"UST_30Y","yield","%"),"N/D","web_search","T2"],
-    ["CDS Italia 5Y",v(bonds,"CDS_ITALIA_5Y","bp"," bp"),"N/D","WGB","T2"],
+    row("BTP 10Y", bonds, "BTP_10Y", "yield", "%"),
+    row("Bund 10Y", bonds, "BUND_10Y", "yield", "%"),
+    row("Spread BTP-Bund", bonds, "SPREAD_BTP_BUND", "bp", " bp"),
+    row("OAT 10Y", bonds, "OAT_10Y", "yield", "%"),
+    row("UST 2Y", bonds, "UST_2Y", "yield", "%"),
+    row("UST 10Y", bonds, "UST_10Y", "yield", "%"),
+    row("UST 30Y", bonds, "UST_30Y", "yield", "%"),
+    row("CDS Italia 5Y", bonds, "CDS_ITALIA_5Y", "bp", " bp"),
 ], [4.5*cm,3*cm,2.5*cm,4*cm,2.5*cm], hdr=["Strumento","Rendimento","Delta","Fonte","Tier"], num_cols=(1,2)))
 story.append(Spacer(1,8))
 
 story += sec("FOREX", "03")
 story.append(tbl([
-    ["EUR/USD",v(forex,"EUR_USD","fx"),"N/D","ECB eurofxref XML","T1"],
-    ["EUR/JPY",v(forex,"EUR_JPY","fx"),"N/D","ECB eurofxref XML","T1"],
-    ["EUR/GBP",v(forex,"EUR_GBP","fx"),"N/D","ECB eurofxref XML","T1"],
-    ["EUR/CHF",v(forex,"EUR_CHF","fx"),"N/D","ECB eurofxref XML","T1"],
-    ["USD/JPY",v(forex,"USD_JPY","fx"),"N/D","ECB (calc)","T1"],
+    row("EUR/USD", forex, "EUR_USD", "fx"),
+    row("EUR/JPY", forex, "EUR_JPY", "fx"),
+    row("EUR/GBP", forex, "EUR_GBP", "fx"),
+    row("EUR/CHF", forex, "EUR_CHF", "fx"),
+    row("USD/JPY", forex, "USD_JPY", "fx"),
 ], [3.5*cm,3*cm,2.5*cm,5.5*cm,2*cm], hdr=["Cross","Tasso","Delta%","Fonte","Tier"], num_cols=(1,2)))
 story.append(Paragraph(f"Riferimento ECB: {v(forex,'ECB_DATE')}", SS))
 story.append(Spacer(1,8))
 
 story += sec("ENERGIA - DRIVER DOMINANTE", "04")
-brent_d = v(comm,"BRENT_DELTA","delta")
 story.append(tbl([
-    ["Brent",v(comm,"BRENT","px"),brent_d,"CNBC","T2"],
-    ["WTI",v(comm,"WTI","px"),v(comm,"WTI_DELTA","delta"),"CNBC","T2"],
-    ["Natural Gas",v(comm,"NAT_GAS","px"),v(comm,"NAT_GAS_DELTA","delta"),"CNBC","T2"],
-    ["Gold",v(comm,"GOLD","px"),v(comm,"GOLD_DELTA","delta"),"CNBC","T2"],
-    ["Silver",v(comm,"SILVER","px"),v(comm,"SILVER_DELTA","delta"),"CNBC","T2"],
+    row("Brent", comm, "BRENT", "px", delta="BRENT_DELTA"),
+    row("WTI", comm, "WTI", "px", delta="WTI_DELTA"),
+    row("Natural Gas", comm, "NAT_GAS", "px", delta="NAT_GAS_DELTA"),
+    row("Gold", comm, "GOLD", "px", delta="GOLD_DELTA"),
+    row("Silver", comm, "SILVER", "px", delta="SILVER_DELTA"),
 ], [4*cm,3*cm,3*cm,4*cm,2*cm], hdr=["Commodity","Prezzo","Delta%","Fonte","Tier"], num_cols=(1,2)))
 story.append(Spacer(1,8))
 
 story += sec("MACRO & INFLAZIONE", "05")
-story.append(tbl([
-    ["CPI USA (YoY)",v(macro,"CPI_USA","pct"),"BLS","T1"],
-    ["Core CPI USA",v(macro,"CPI_CORE","pct"),"BLS","T1"],
-    ["PPI USA (YoY)",v(macro,"PPI_USA","pct"),"BLS","T1"],
-    ["HICP Eurozona",v(macro,"HICP_EZ","pct"),"Eurostat","T1"],
-    ["CPI Italia",v(macro,"CPI_ITA","pct"),"ISTAT","T1"],
-    ["PIL USA Q1 2026",v(macro,"PIL_USA_Q1","pct"),"BEA","T1"],
-    ["PIL EZ Q1 2026",v(macro,"PIL_EZ_Q1","pct"),"Eurostat","T1"],
-], [5*cm,4*cm,5*cm,2.5*cm], hdr=["Indicatore","Valore","Fonte","Tier"], num_cols=(1,)))
+_pil = lambda area, k: f"PIL {area} {macro.get(k) or '(periodo N/D)'}"
+story.append(tbl([[r[0], r[1], r[3], r[4]] for r in (
+    row("CPI USA (YoY)", macro, "CPI_USA", "pct"),
+    row("Core CPI USA", macro, "CPI_CORE", "pct"),
+    row("PPI USA (YoY)", macro, "PPI_USA", "pct"),
+    row("HICP Eurozona", macro, "HICP_EZ", "pct"),
+    row("CPI Italia", macro, "CPI_ITA", "pct"),
+    row(_pil("USA", "PIL_USA_PERIODO"), macro, "PIL_USA_Q1", "pct"),
+    row(_pil("EZ", "PIL_EZ_PERIODO"), macro, "PIL_EZ_Q1", "pct"),
+)], [5*cm,4*cm,5*cm,2.5*cm], hdr=["Indicatore","Valore","Fonte","Tier"], num_cols=(1,)))
 story.append(Spacer(1,8))
 
 story += sec("BANCHE CENTRALI", "06")
+_fed, _bce = row("Fed", macro, "FED_RATE", "pct"), row("BCE", macro, "BCE_RATE", "pct")
 story.append(tbl([
-    ["Fed (Warsh)",v(macro,"FED_RATE","pct"),"Hold","Jun 16-17* Jul 28-29 Sep 15-16*","Fed.gov","T1"],
-    ["BCE",v(macro,"BCE_RATE","pct"),"N/D","5 giu, 23 lug, 11 set","ECB","T1"],
-], [3*cm,2.5*cm,2*cm,5*cm,2.5*cm,1.5*cm], hdr=["Banca","Tasso","Bias","Prossime riunioni","Fonte","Tier"], num_cols=(1,)))
-story.append(Paragraph("* = SEP meeting con Dot Plot", SS))
+    [_fed[0], _fed[1], v(macro,"FED_BIAS"), next_meetings("FOMC"), _fed[3], _fed[4]],
+    [_bce[0], _bce[1], v(macro,"BCE_BIAS"), next_meetings("BCE"), _bce[3], _bce[4]],
+], [2*cm,2.5*cm,2*cm,6*cm,2.5*cm,1.5*cm], hdr=["Banca","Tasso","Bias","Prossime riunioni","Fonte","Tier"], num_cols=(1,)))
+story.append(Paragraph("* = riunione con SEP e dot plot. Date: calendari ufficiali Fed.gov / ECB (T1).", SS))
 story.append(Spacer(1,8))
 
 story += sec("CREDITO & VOLATILITA'", "07")
 story.append(tbl([
-    ["VIX",v(vol,"VIX","pct"),"N/D","CBOE","T1"],
+    row("VIX", vol, "VIX", "pct"),
     ["iTraxx Europe","N/D","N/D","IHS Markit","T1 - abbonamento"],
-    ["CDS Italia 5Y",v(bonds,"CDS_ITALIA_5Y","bp"," bp"),"N/D","WGB","T2"],
-], [4*cm,3*cm,3*cm,3.5*cm,4*cm], hdr=["Indicatore","Livello","Delta","Fonte","Nota"], num_cols=(1,2)))
+    row("CDS Italia 5Y", bonds, "CDS_ITALIA_5Y", "bp", " bp"),
+], [4*cm,3*cm,3*cm,3.5*cm,4*cm], hdr=["Indicatore","Livello","Delta","Fonte","Tier"], num_cols=(1,2)))
 story.append(Paragraph("iTraxx: N/D - abbonamento IHS Markit richiesto.", SS))
 story.append(Spacer(1,8))
 
@@ -279,14 +320,14 @@ story.append(Paragraph("Stima qualitativa esperta. Non modello quantitativo form
 story.append(Spacer(1,8))
 
 story += sec("AGENDA MACRO", "10")
-story.append(tbl([
-    ["Jun 16-17*","FOMC","USA","Fed SEP + dot plot"],
-    ["Jun 5","BCE riunione","EU","Possibile +25bp"],
-    ["Jul 28-29","FOMC","USA","Fed standard meeting"],
-    ["Sep 15-16*","FOMC","USA","Fed SEP meeting"],
-    ["Oct 27-28","FOMC","USA","Fed standard meeting"],
-    ["Dec 8-9*","FOMC","USA","Fed SEP + dot plot"],
-], [3*cm,4*cm,2*cm,7.5*cm], hdr=["Data","Evento","Area","Nota"]))
+story.append(tbl([[e.get("giorni") or e["data"], e.get("evento", "N/D"), e.get("area", "N/D"),
+                   e.get("nota") or "—", f"{e.get('fonte', 'N/D')} {e.get('tier', '')}".strip()]
+                  for e in agenda[:8]] or [["N/D", "Agenda non disponibile", "—", "—", "N/D"]],
+    [3.2*cm,2.5*cm,1.5*cm,6.3*cm,3*cm], hdr=["Data","Evento","Area","Nota","Fonte"]))
+
+if NO_SRC:
+    QUALITY.append("Fonte non dichiarata nel JSON per: " + ", ".join(dict.fromkeys(NO_SRC))
+                   + ". Fonte/Tier = N/D.")
 
 errors = list(errors) + QUALITY
 if errors:

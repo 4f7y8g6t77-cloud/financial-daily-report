@@ -7,6 +7,7 @@ Output: $FDR_WORK_DIR/financial_wm_appendix_{DATE_STR}.pdf
         copie in $FDR_OUT_DIR (default /mnt/user-data/outputs)
 """
 import json, os, shutil
+from datetime import date
 from reportlab.lib.colors import HexColor
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle
@@ -47,7 +48,9 @@ def _yield(x):
     except (TypeError,ValueError): return None
 if bonds.get("SPREAD_BTP_BUND") in (None,"","N/D"):
     _btp,_bund=_yield(bonds.get("BTP_10Y")),_yield(bonds.get("BUND_10Y"))
-    if _btp is not None and _bund is not None: bonds["SPREAD_BTP_BUND"]=round((_btp-_bund)*100)
+    if _btp is not None and _bund is not None:
+        bonds["SPREAD_BTP_BUND"]=round((_btp-_bund)*100)
+        bonds.setdefault("_src",{})["SPREAD_BTP_BUND"]=["calcolato BTP-Bund","—"]
 
 def ps(n,**kw): return ParagraphStyle(n,**kw)
 SB=ps("b",fontName="Helvetica",fontSize=8,textColor=GREY,leading=11)
@@ -65,6 +68,26 @@ def v(d,k,fmt=None):
         try: return fmt.format(float(val))
         except: return str(val)
     return str(val)
+
+# Fonte/tier dal JSON (stessa regola del PDF): _src[chiave] -> _source/_tier -> "N/D".
+def src(d,k):
+    x=(d.get("_src") or {}).get(k)
+    if isinstance(x,dict): x=[x.get("fonte"),x.get("tier")]
+    if x and x[0]: return str(x[0]),str(x[1] if len(x)>1 and x[1] else "N/D")
+    if d.get("_source"): return str(d["_source"]),str(d.get("_tier") or "N/D")
+    return "N/D","N/D"
+
+def qual(d,k):
+    """Qualita dal tier dichiarato: T1 Alta, T2 Media, altrimenti N/D."""
+    if v(d,k)=="N/D": return "N/D"
+    return {"T1":"Alta","T2":"Media"}.get(src(d,k)[1].split()[0],"N/D")
+
+try: REPORT_DAY=date.fromisoformat(DATE_STR)
+except ValueError: REPORT_DAY=date.today()
+def _day(e):
+    try: return date.fromisoformat(str(e.get("data")))
+    except ValueError: return None
+agenda=sorted((e for e in mkt.get("agenda",[]) if _day(e) and _day(e)>=REPORT_DAY),key=_day)
 
 def hdr_ftr(canvas,doc):
     w,h=landscape(A4); canvas.saveState()
@@ -96,19 +119,19 @@ def tbl(rows,widths,hdr=None):
 story=[]
 story+=sec("MARKET DATA EXTENDED","A")
 story.append(tbl([
-    ["FTSE MIB",v(idx,"FTSE_MIB"),v(idx,"FTSE_MIB_DELTA"),"Equity EU","MilanoFinanza","T2"],
-    ["DAX",v(idx,"DAX"),v(idx,"DAX_DELTA"),"Equity EU","MilanoFinanza","T2"],
-    ["S&P 500",v(idx,"SP500"),v(idx,"SP500_DELTA"),"Equity US","CNBC","T2"],
-    ["EUR/USD",v(forex,"EUR_USD"),"N/D","FX","ECB XML","T1"],
-    ["EUR/JPY",v(forex,"EUR_JPY"),"N/D","FX","ECB XML","T1"],
-    ["BTP 10Y",v(bonds,"BTP_10Y","{}%"),"N/D","Bond IT","MilanoFinanza","T2"],
-    ["Bund 10Y",v(bonds,"BUND_10Y","{}%"),"N/D","Bond DE","web_search","T2"],
-    ["Spread",v(bonds,"SPREAD_BTP_BUND","{}bp"),"N/D","Spread","calcolato","—"],
-    ["UST 10Y",v(bonds,"UST_10Y","{}%"),"N/D","Bond US","web_search","T2"],
-    ["Brent",v(comm,"BRENT"),v(comm,"BRENT_DELTA"),"Commodity","CNBC","T2"],
-    ["Gold",v(comm,"GOLD"),v(comm,"GOLD_DELTA"),"Commodity","CNBC","T2"],
-    ["VIX",v(vol,"VIX"),"N/D","Volatilita","CBOE","T1"],
-    ["BTC/USD",v(crypto,"BTC_USD"),v(crypto,"BTC_DELTA"),"Crypto","Composio","T2"],
+    ["FTSE MIB",v(idx,"FTSE_MIB"),v(idx,"FTSE_MIB_DELTA"),"Equity EU",*src(idx,"FTSE_MIB")],
+    ["DAX",v(idx,"DAX"),v(idx,"DAX_DELTA"),"Equity EU",*src(idx,"DAX")],
+    ["S&P 500",v(idx,"SP500"),v(idx,"SP500_DELTA"),"Equity US",*src(idx,"SP500")],
+    ["EUR/USD",v(forex,"EUR_USD"),"N/D","FX",*src(forex,"EUR_USD")],
+    ["EUR/JPY",v(forex,"EUR_JPY"),"N/D","FX",*src(forex,"EUR_JPY")],
+    ["BTP 10Y",v(bonds,"BTP_10Y","{}%"),"N/D","Bond IT",*src(bonds,"BTP_10Y")],
+    ["Bund 10Y",v(bonds,"BUND_10Y","{}%"),"N/D","Bond DE",*src(bonds,"BUND_10Y")],
+    ["Spread",v(bonds,"SPREAD_BTP_BUND","{:.0f}bp"),"N/D","Spread",*src(bonds,"SPREAD_BTP_BUND")],
+    ["UST 10Y",v(bonds,"UST_10Y","{}%"),"N/D","Bond US",*src(bonds,"UST_10Y")],
+    ["Brent",v(comm,"BRENT"),v(comm,"BRENT_DELTA"),"Commodity",*src(comm,"BRENT")],
+    ["Gold",v(comm,"GOLD"),v(comm,"GOLD_DELTA"),"Commodity",*src(comm,"GOLD")],
+    ["VIX",v(vol,"VIX"),"N/D","Volatilita",*src(vol,"VIX")],
+    ["BTC/USD",v(crypto,"BTC_USD"),v(crypto,"BTC_DELTA"),"Crypto",*src(crypto,"BTC_USD")],
 ],[4*cm,3*cm,2.5*cm,3.5*cm,4*cm,1.5*cm],hdr=["Asset","Valore","Delta%","Categoria","Fonte","Tier"]))
 story.append(Spacer(1,10))
 
@@ -156,14 +179,10 @@ story.append(tbl([
 story.append(Spacer(1,10))
 
 story+=sec("AGENDA MACRO & FOMC","E")
-story.append(tbl([
-    ["Jun 16-17 *","FOMC","USA","SEP + Dot Plot","Fed.gov T1"],
-    ["Jun 5","BCE","EU","Potenziale +25bp","ECB T1"],
-    ["Jul 28-29","FOMC","USA","Standard meeting","Fed.gov T1"],
-    ["Sep 15-16 *","FOMC","USA","SEP + Dot Plot","Fed.gov T1"],
-    ["Oct 27-28","FOMC","USA","Standard meeting","Fed.gov T1"],
-    ["Dec 8-9 *","FOMC","USA","SEP + Dot Plot","Fed.gov T1"],
-],[3.5*cm,4*cm,2*cm,8*cm,4*cm],hdr=["Data","Evento","Area","Impatto atteso","Fonte"]))
+story.append(tbl([[e.get("giorni") or e["data"],e.get("evento","N/D"),e.get("area","N/D"),e.get("nota") or "—",
+                   f"{e.get('fonte','N/D')} {e.get('tier','')}".strip()] for e in agenda[:8]]
+                 or [["N/D","Agenda non disponibile","—","—","N/D"]],
+                 [3.5*cm,4*cm,2*cm,8*cm,4*cm],hdr=["Data","Evento","Area","Nota / Impatto","Fonte"]))
 
 doc=SimpleDocTemplate(PDF_PATH,pagesize=landscape(A4),leftMargin=1.5*cm,rightMargin=1.5*cm,topMargin=2.0*cm,bottomMargin=1.5*cm)
 doc.build(story,onFirstPage=hdr_ftr,onLaterPages=hdr_ftr)
@@ -193,24 +212,24 @@ ws1["A1"]=f"FINANCIAL DAILY REPORT - Chiusura {DATE_CHIUSURA} | Report {DATE_REP
 ws1["A1"].font=Font(bold=True,size=11,color=NAVY_H); ws1.merge_cells("A1:G1"); ws1.row_dimensions[1].height=20
 for j,h in enumerate(["Asset","Categoria","Valore","Delta%","Fonte","Tier","Qualita"],1): hs(ws1.cell(row=2,column=j,value=h))
 mdr=[
-    ["FTSE MIB","Equity EU",v(idx,"FTSE_MIB"),v(idx,"FTSE_MIB_DELTA"),"MilanoFinanza","T2","Alta"],
-    ["DAX","Equity EU",v(idx,"DAX"),v(idx,"DAX_DELTA"),"MilanoFinanza","T2","Alta"],
-    ["S&P 500","Equity US",v(idx,"SP500"),v(idx,"SP500_DELTA"),"CNBC","T2","Alta"],
-    ["Nasdaq","Equity US",v(idx,"NASDAQ"),v(idx,"NASDAQ_DELTA"),"CNBC","T2","Alta"],
-    ["EUR/USD","FX",v(forex,"EUR_USD"),"N/D","ECB XML","T1","Alta"],
-    ["EUR/JPY","FX",v(forex,"EUR_JPY"),"N/D","ECB XML","T1","Alta"],
-    ["EUR/GBP","FX",v(forex,"EUR_GBP"),"N/D","ECB XML","T1","Alta"],
-    ["BTP 10Y","Bond IT",v(bonds,"BTP_10Y"),"N/D","MilanoFinanza","T2","Alta"],
-    ["Bund 10Y","Bond DE",v(bonds,"BUND_10Y"),"N/D","web_search","T2","Alta"],
-    ["Spread","Spread",v(bonds,"SPREAD_BTP_BUND"),"N/D","calcolato","—","Alta"],
-    ["UST 2Y","Bond US",v(bonds,"UST_2Y"),"N/D","web_search","T2","Alta"],
-    ["UST 10Y","Bond US",v(bonds,"UST_10Y"),"N/D","web_search","T2","Alta"],
-    ["UST 30Y","Bond US",v(bonds,"UST_30Y"),"N/D","web_search","T2","Alta"],
-    ["VIX","Volatilita",v(vol,"VIX"),"N/D","CBOE","T1","Alta"],
-    ["Brent","Commodity",v(comm,"BRENT"),v(comm,"BRENT_DELTA"),"CNBC","T2","Alta"],
-    ["Gold","Commodity",v(comm,"GOLD"),v(comm,"GOLD_DELTA"),"CNBC","T2","Alta"],
-    ["iTraxx HY","Credit","N/D","N/D","IHS Markit","T1","N/D"],
-    ["BTC/USD","Crypto",v(crypto,"BTC_USD"),v(crypto,"BTC_DELTA"),"Composio","T2","Media"],
+    ["FTSE MIB","Equity EU",v(idx,"FTSE_MIB"),v(idx,"FTSE_MIB_DELTA"),*src(idx,"FTSE_MIB"),qual(idx,"FTSE_MIB")],
+    ["DAX","Equity EU",v(idx,"DAX"),v(idx,"DAX_DELTA"),*src(idx,"DAX"),qual(idx,"DAX")],
+    ["S&P 500","Equity US",v(idx,"SP500"),v(idx,"SP500_DELTA"),*src(idx,"SP500"),qual(idx,"SP500")],
+    ["Nasdaq","Equity US",v(idx,"NASDAQ"),v(idx,"NASDAQ_DELTA"),*src(idx,"NASDAQ"),qual(idx,"NASDAQ")],
+    ["EUR/USD","FX",v(forex,"EUR_USD"),"N/D",*src(forex,"EUR_USD"),qual(forex,"EUR_USD")],
+    ["EUR/JPY","FX",v(forex,"EUR_JPY"),"N/D",*src(forex,"EUR_JPY"),qual(forex,"EUR_JPY")],
+    ["EUR/GBP","FX",v(forex,"EUR_GBP"),"N/D",*src(forex,"EUR_GBP"),qual(forex,"EUR_GBP")],
+    ["BTP 10Y","Bond IT",v(bonds,"BTP_10Y"),"N/D",*src(bonds,"BTP_10Y"),qual(bonds,"BTP_10Y")],
+    ["Bund 10Y","Bond DE",v(bonds,"BUND_10Y"),"N/D",*src(bonds,"BUND_10Y"),qual(bonds,"BUND_10Y")],
+    ["Spread","Spread",v(bonds,"SPREAD_BTP_BUND"),"N/D",*src(bonds,"SPREAD_BTP_BUND"),qual(bonds,"SPREAD_BTP_BUND")],
+    ["UST 2Y","Bond US",v(bonds,"UST_2Y"),"N/D",*src(bonds,"UST_2Y"),qual(bonds,"UST_2Y")],
+    ["UST 10Y","Bond US",v(bonds,"UST_10Y"),"N/D",*src(bonds,"UST_10Y"),qual(bonds,"UST_10Y")],
+    ["UST 30Y","Bond US",v(bonds,"UST_30Y"),"N/D",*src(bonds,"UST_30Y"),qual(bonds,"UST_30Y")],
+    ["VIX","Volatilita",v(vol,"VIX"),"N/D",*src(vol,"VIX"),qual(vol,"VIX")],
+    ["Brent","Commodity",v(comm,"BRENT"),v(comm,"BRENT_DELTA"),*src(comm,"BRENT"),qual(comm,"BRENT")],
+    ["Gold","Commodity",v(comm,"GOLD"),v(comm,"GOLD_DELTA"),*src(comm,"GOLD"),qual(comm,"GOLD")],
+    ["iTraxx HY","Credit","N/D","N/D","IHS Markit","T1 - abbonamento","N/D"],
+    ["BTC/USD","Crypto",v(crypto,"BTC_USD"),v(crypto,"BTC_DELTA"),*src(crypto,"BTC_USD"),qual(crypto,"BTC_USD")],
 ]
 for i,row in enumerate(mdr,3):
     alt=i%2==0

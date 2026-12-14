@@ -31,7 +31,37 @@ data = {
     "forex": {}, "indices": {}, "bonds": {}, "commodities": {},
     "volatility": {}, "macro": {}, "us_equity": {}, "mag7": {},
     "crypto": {}, "headlines": [], "errors": [], "quality": {},
+    # Altri eventi (CPI, PIL, ZEW...) si aggiungono qui con lo stesso formato di CB_CALENDAR.
+    "agenda": [],
 }
+
+# Calendario banche centrali (giorno della decisione). Il report mostra solo le date future.
+# BCE: ecb.europa.eu/press/calendars/mgcgc (T1), letto il 14/12/2026.
+# FOMC 2027: comunicato Fed del 12/11/2026 (T1, riportato da Bloomberg Government/Central Banking;
+#   federalreserve.gov non raggiungibile dalla sandbox). Date provvisorie fino alla riunione precedente.
+# shortcut: calendario fisso fino a fine 2027; aggiornarlo quando escono i calendari 2028.
+def _ev(data, giorni, evento, area, nota, fonte, decisione=True):
+    return {"data": data, "giorni": giorni, "evento": evento, "area": area, "nota": nota,
+            "fonte": fonte, "tier": "T1", "decisione": decisione}
+CB_CALENDAR = [
+    _ev("2026-12-17", "16-17 dic 2026", "BCE", "EU", "Decisione + conferenza stampa", "ECB"),
+    _ev("2027-01-27", "26-27 gen 2027", "FOMC", "USA", "", "Fed.gov"),
+    _ev("2027-02-04", "3-4 feb 2027", "BCE", "EU", "Decisione + conferenza stampa", "ECB"),
+    _ev("2027-03-17", "16-17 mar 2027", "FOMC", "USA", "SEP + dot plot", "Fed.gov"),
+    _ev("2027-03-18", "17-18 mar 2027", "BCE", "EU", "Decisione + conferenza stampa", "ECB"),
+    _ev("2027-04-28", "27-28 apr 2027", "FOMC", "USA", "", "Fed.gov"),
+    _ev("2027-04-29", "28-29 apr 2027", "BCE", "EU", "Decisione + conferenza stampa", "ECB"),
+    _ev("2027-06-09", "8-9 giu 2027", "FOMC", "USA", "SEP + dot plot", "Fed.gov"),
+    _ev("2027-06-10", "9-10 giu 2027", "BCE", "EU", "Decisione + conferenza stampa", "ECB"),
+    _ev("2027-07-22", "21-22 lug 2027", "BCE", "EU", "Decisione + conferenza stampa", "ECB"),
+    _ev("2027-07-28", "27-28 lug 2027", "FOMC", "USA", "", "Fed.gov"),
+    _ev("2027-09-09", "8-9 set 2027", "BCE", "EU", "Decisione + conferenza stampa", "ECB"),
+    _ev("2027-09-15", "14-15 set 2027", "FOMC", "USA", "SEP + dot plot", "Fed.gov"),
+    _ev("2027-10-27", "26-27 ott 2027", "FOMC", "USA", "Solo strategia, nessuna decisione", "Fed.gov", False),
+    _ev("2027-10-28", "27-28 ott 2027", "BCE", "EU", "Decisione + conferenza stampa", "ECB"),
+    _ev("2027-11-17", "16-17 nov 2027", "FOMC", "USA", "SEP + dot plot", "Fed.gov"),
+    _ev("2027-12-16", "15-16 dic 2027", "BCE", "EU", "Decisione + conferenza stampa", "ECB"),
+]
 
 def fetch_url(url, timeout=15):
     try:
@@ -64,6 +94,7 @@ def fetch_ecb_forex():
             data["forex"]["USD_JPY"] = round(fx["JPY"] / fx["USD"], 4)
         data["forex"]["_source"] = "ECB eurofxref XML"
         data["forex"]["_tier"]   = "T1"
+        data["forex"]["_src"]    = {"USD_JPY": ["ECB (calcolato)", "T1"]}
         data["quality"]["forex"] = "Alta"
         print(f"OK ECB XML - data: {ecb_date} | EUR/USD={data['forex']['EUR_USD']}")
     except Exception as e:
@@ -102,6 +133,7 @@ if __name__ == "__main__":
     time.sleep(1)
     fetch_ansa()
     set_placeholders()
+    data["agenda"] = CB_CALENDAR + data["agenda"]
     os.makedirs(WORK_DIR, exist_ok=True)
     with open(OUTPUT_PATH, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
