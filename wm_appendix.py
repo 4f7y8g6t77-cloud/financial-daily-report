@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """
 wm_appendix.py - WM Appendix PDF Landscape + XLSX v3.0
-Input:  /home/claude/market_data.json
-Output: /home/claude/financial_wm_appendix_{DATE_STR}.pdf
-        /home/claude/financial_daily_data_{DATE_STR}.xlsx
+Input:  $FDR_WORK_DIR/market_data.json            (default /home/claude)
+Output: $FDR_WORK_DIR/financial_wm_appendix_{DATE_STR}.pdf
+        $FDR_WORK_DIR/financial_daily_data_{DATE_STR}.xlsx
+        copie in $FDR_OUT_DIR (default /mnt/user-data/outputs)
 """
-import json, os
+import json, os, shutil
 from reportlab.lib.colors import HexColor
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib.styles import ParagraphStyle
@@ -20,13 +21,33 @@ AMBER=HexColor("#E07B00"); GREEN=HexColor("#1A8A4A"); RED=HexColor("#C0392B")
 LGREY=HexColor("#F5F7FA"); GREY=HexColor("#2C3E50")
 NAVY_H="0B2545"; GOLD_H="C9A84C"; GREEN_H="1A8A4A"; RED_H="C0392B"; AMBER_H="E07B00"
 
-with open("/home/claude/market_data.json","r",encoding="utf-8") as f: mkt=json.load(f)
+# Cartelle: default = sandbox Claude.ai; altrove impostare FDR_WORK_DIR / FDR_OUT_DIR.
+WORK_DIR = os.environ.get("FDR_WORK_DIR", "/home/claude")
+OUT_DIR  = os.environ.get("FDR_OUT_DIR",  "/mnt/user-data/outputs")
+
+def copy_out(src):
+    """Copia in OUT_DIR; se non è creabile avvisa e salta (il file resta in WORK_DIR)."""
+    try:
+        os.makedirs(OUT_DIR, exist_ok=True)
+        print(f"OK: {shutil.copy2(src, OUT_DIR)}")
+    except OSError as e:
+        print(f"WARNING: copia in {OUT_DIR} non riuscita ({e}); file in {src}")
+
+with open(os.path.join(WORK_DIR,"market_data.json"),"r",encoding="utf-8") as f: mkt=json.load(f)
 meta=mkt.get("meta",{}); forex=mkt.get("forex",{}); idx=mkt.get("indices",{})
 bonds=mkt.get("bonds",{}); comm=mkt.get("commodities",{}); vol=mkt.get("volatility",{})
 macro=mkt.get("macro",{}); crypto=mkt.get("crypto",{})
 DATE_REPORT=meta.get("DATE_REPORT","N/D"); DATE_CHIUSURA=meta.get("DATE_CHIUSURA","N/D"); DATE_STR=meta.get("DATE_STR","2026-01-01")
-PDF_PATH=f"/home/claude/financial_wm_appendix_{DATE_STR}.pdf"; PDF_OUT=f"/mnt/user-data/outputs/financial_wm_appendix_{DATE_STR}.pdf"
-XLSX_PATH=f"/home/claude/financial_daily_data_{DATE_STR}.xlsx"; XLSX_OUT=f"/mnt/user-data/outputs/financial_daily_data_{DATE_STR}.xlsx"
+PDF_PATH=os.path.join(WORK_DIR,f"financial_wm_appendix_{DATE_STR}.pdf")
+XLSX_PATH=os.path.join(WORK_DIR,f"financial_daily_data_{DATE_STR}.xlsx")
+
+# Spread BTP-Bund in bp, calcolato dai due rendimenti se non fornito (stessa regola del PDF).
+def _yield(x):
+    try: return float(str(x).replace("%","").replace(",",".").strip())
+    except (TypeError,ValueError): return None
+if bonds.get("SPREAD_BTP_BUND") in (None,"","N/D"):
+    _btp,_bund=_yield(bonds.get("BTP_10Y")),_yield(bonds.get("BUND_10Y"))
+    if _btp is not None and _bund is not None: bonds["SPREAD_BTP_BUND"]=round((_btp-_bund)*100)
 
 def ps(n,**kw): return ParagraphStyle(n,**kw)
 SB=ps("b",fontName="Helvetica",fontSize=8,textColor=GREY,leading=11)
@@ -144,12 +165,10 @@ story.append(tbl([
     ["Dec 8-9 *","FOMC","USA","SEP + Dot Plot","Fed.gov T1"],
 ],[3.5*cm,4*cm,2*cm,8*cm,4*cm],hdr=["Data","Evento","Area","Impatto atteso","Fonte"]))
 
-import shutil as _shutil
 doc=SimpleDocTemplate(PDF_PATH,pagesize=landscape(A4),leftMargin=1.5*cm,rightMargin=1.5*cm,topMargin=2.0*cm,bottomMargin=1.5*cm)
 doc.build(story,onFirstPage=hdr_ftr,onLaterPages=hdr_ftr)
 print(f"OK WM PDF: {PDF_PATH}")
-_shutil.copy2(PDF_PATH,PDF_OUT)
-print(f"OK WM PDF: {PDF_OUT}")
+copy_out(PDF_PATH)
 
 # XLSX
 brd=Border(left=Side(style="thin",color="CCCCCC"),right=Side(style="thin",color="CCCCCC"),top=Side(style="thin",color="CCCCCC"),bottom=Side(style="thin",color="CCCCCC"))
@@ -245,5 +264,5 @@ for i,row in enumerate(risk3,3):
 aw(ws3)
 
 wb.save(XLSX_PATH); print(f"OK XLSX: {XLSX_PATH}")
-_shutil.copy2(XLSX_PATH,XLSX_OUT); print(f"OK XLSX: {XLSX_OUT}")
+copy_out(XLSX_PATH)
 print(f"\nWM Appendix + XLSX {DATE_REPORT} completati.")

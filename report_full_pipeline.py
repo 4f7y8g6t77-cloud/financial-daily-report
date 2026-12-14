@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
 report_full_pipeline.py - PDF Report Finanziario v3.0
-Input:  /home/claude/market_data.json
-Output: /home/claude/financial_daily_report_{DATE_STR}.pdf
-        /mnt/user-data/outputs/financial_daily_report_{DATE_STR}.pdf
+Input:  $FDR_WORK_DIR/market_data.json            (default /home/claude)
+Output: $FDR_WORK_DIR/financial_daily_report_{DATE_STR}.pdf
+        copia in $FDR_OUT_DIR (default /mnt/user-data/outputs)
 """
-import json, os, re
+import json, os, re, shutil
 from xml.sax.saxutils import escape
 from reportlab.lib.colors import HexColor
 from reportlab.lib.enums import TA_RIGHT
@@ -21,7 +21,19 @@ AMBER_BG  = HexColor("#FFF8E1"); GREEN  = HexColor("#1A8A4A")
 RED       = HexColor("#C0392B"); LGREY  = HexColor("#F5F7FA")
 GREY      = HexColor("#2C3E50"); BLIGHT = HexColor("#E8F4FD")
 
-with open("/home/claude/market_data.json", "r", encoding="utf-8") as f:
+# Cartelle: default = sandbox Claude.ai; altrove impostare FDR_WORK_DIR / FDR_OUT_DIR.
+WORK_DIR = os.environ.get("FDR_WORK_DIR", "/home/claude")
+OUT_DIR  = os.environ.get("FDR_OUT_DIR",  "/mnt/user-data/outputs")
+
+def copy_out(src):
+    """Copia in OUT_DIR; se non è creabile avvisa e salta (il file resta in WORK_DIR)."""
+    try:
+        os.makedirs(OUT_DIR, exist_ok=True)
+        print(f"OK: {shutil.copy2(src, OUT_DIR)}")
+    except OSError as e:
+        print(f"WARNING: copia in {OUT_DIR} non riuscita ({e}); file in {src}")
+
+with open(os.path.join(WORK_DIR, "market_data.json"), "r", encoding="utf-8") as f:
     mkt = json.load(f)
 
 meta  = mkt.get("meta", {}); forex = mkt.get("forex", {})
@@ -163,6 +175,12 @@ def keep_sections(flows):
     if cur: out.append(KeepTogether(cur))
     return out
 
+# Spread BTP-Bund in bp, calcolato dai due rendimenti se non fornito.
+if bonds.get("SPREAD_BTP_BUND") in (None, "", "N/D"):
+    _btp, _bund = num_val(bonds.get("BTP_10Y"), "yield"), num_val(bonds.get("BUND_10Y"), "yield")
+    if _btp is not None and _bund is not None:
+        bonds["SPREAD_BTP_BUND"] = round((_btp - _bund) * 100)
+
 story = []
 
 story += sec("PIAZZA AFFARI", "01")
@@ -278,12 +296,9 @@ if errors:
     for err in errors:
         story.append(Paragraph(f"WARNING: {err}", SS))
 
-import shutil
-_pdf = f"/home/claude/financial_daily_report_{DATE_STR}.pdf"
-_out = f"/mnt/user-data/outputs/financial_daily_report_{DATE_STR}.pdf"
+_pdf = os.path.join(WORK_DIR, f"financial_daily_report_{DATE_STR}.pdf")
 doc = SimpleDocTemplate(_pdf, pagesize=A4,
     leftMargin=1.5*cm, rightMargin=1.5*cm, topMargin=2.0*cm, bottomMargin=1.8*cm)
 doc.build(keep_sections(story), onFirstPage=hdr_footer, onLaterPages=hdr_footer)
 print(f"OK PDF: {_pdf}")
-shutil.copy2(_pdf, _out)
-print(f"OK PDF: {_out}")
+copy_out(_pdf)

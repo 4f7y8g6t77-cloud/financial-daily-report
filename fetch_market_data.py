@@ -1,9 +1,9 @@
 ﻿#!/usr/bin/env python3
 """
 fetch_market_data.py - Layer 1 data fetcher v3.0
-Output: /home/claude/market_data.json
+Output: $FDR_WORK_DIR/market_data.json (default /home/claude)
 """
-import json, re, time, xml.etree.ElementTree as ET
+import json, os, re, time, xml.etree.ElementTree as ET
 from datetime import datetime
 from urllib.request import urlopen, Request
 from urllib.error import URLError
@@ -17,7 +17,8 @@ HEADERS = {
 DATE_REPORT   = "DATA_REPORT_PLACEHOLDER"
 DATE_CHIUSURA = "DATA_CHIUSURA_PLACEHOLDER"
 DATE_STR      = "DATE_STR_PLACEHOLDER"
-OUTPUT_PATH   = "/home/claude/market_data.json"
+WORK_DIR      = os.environ.get("FDR_WORK_DIR", "/home/claude")
+OUTPUT_PATH   = os.path.join(WORK_DIR, "market_data.json")
 
 data = {
     "meta": {
@@ -101,6 +102,7 @@ if __name__ == "__main__":
     time.sleep(1)
     fetch_ansa()
     set_placeholders()
+    os.makedirs(WORK_DIR, exist_ok=True)
     with open(OUTPUT_PATH, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
     print(f"\nOK market_data.json salvato: {OUTPUT_PATH}")
